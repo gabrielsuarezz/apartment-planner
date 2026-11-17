@@ -104,11 +104,12 @@ export function createPlacement(host: PlacementHost) {
     if (s.placing) want.set(s.placing.uid, { entry: s.placing, ghost: true });
     for (const id of [...objs.keys()]) if (!want.has(id)) drop(id);
     want.forEach(({ entry, ghost }, id) => {
-      const key = buildKey(entry) + (ghost ? '|ghost' : '');
+      const spec = specFor(entry, s.items);
+      const key = buildKey(spec) + (ghost ? '|ghost' : '');
       let o = objs.get(id);
       if (!o || o.key !== key) {
         drop(id);
-        const obj = FURNITURE.build(specFor(entry, s.items));
+        const obj = FURNITURE.build(spec);
         obj.userData.uid = id;
         if (ghost) ghostify(obj);
         group.add(obj);

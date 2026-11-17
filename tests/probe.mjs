@@ -5,6 +5,8 @@
 
   jobs.json is a list of { "name": "a", "query": "view=walk&light=sunset", "eval": "optional JS", "ui": false }.
   `eval` runs in the page after it settles, with `p` set to the engine handle (window.__planner).
+  Other fields: evalFile (a script run before eval), wait (selector to wait for), settle and
+  after (milliseconds), size ({ width, height }), touch.
 */
 import { chromium } from '@playwright/test';
 import fs from 'node:fs';
@@ -20,7 +22,7 @@ const arg = (name, fallback) => {
 
 const base = arg('url', 'http://127.0.0.1:5173');
 const out = path.resolve(root, arg('out', 'tests/shots/probe'));
-const jobs = JSON.parse(fs.readFileSync(path.resolve(root, arg('jobs', 'tests/shots/jobs.json')), 'utf8'));
+const jobs = JSON.parse(fs.readFileSync(path.resolve(root, arg('jobs', 'tests/shots/jobs.json')), 'utf8').replace(/^﻿/, ''));
 const size = { width: +arg('width', 1440), height: +arg('height', 900) };
 fs.mkdirSync(out, { recursive: true });
 
@@ -33,13 +35,15 @@ for (const job of jobs) {
   page.on('pageerror', (e) => problems.push(`[${job.name}] ${e.message}`));
   const query = job.query ? job.query + '&fresh=1' : 'fresh=1';
   await page.goto(`${base}/?${query}`, { waitUntil: 'load' });
-  await page.waitForSelector('canvas', { timeout: 30000 });
+  await page.waitForSelector(job.wait || 'canvas', { timeout: 30000 });
   if (job.ui === false) {
     await page.addStyleTag({ content: '.panel, #labels, #clear-labels, #crosshair, #joystick, #minimap, #measure-label { visibility: hidden !important; }' });
   }
   await page.waitForTimeout(job.settle ?? 3500);
-  if (job.eval) {
-    const result = await page.evaluate(`(async () => { const p = window.__planner; ${job.eval} })()`);
+  // `evalFile` names a script to run before `eval`, for setups too long to keep in the job list.
+  const script = (job.evalFile ? fs.readFileSync(path.resolve(root, job.evalFile), 'utf8') + '\n' : '') + (job.eval || '');
+  if (script) {
+    const result = await page.evaluate(`(async () => { const p = window.__planner; ${script} })()`);
     if (result !== undefined) console.log(`[${job.name}]`, JSON.stringify(result));
     await page.waitForTimeout(job.after ?? 1500);
   }

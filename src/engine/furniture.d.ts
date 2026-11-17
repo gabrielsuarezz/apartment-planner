@@ -8,6 +8,3 @@ export const FURNITURE: {
   /** Builds a piece at true size: the model works in inches and the result is scaled to plan feet. */
   build(spec: Spec): T.Group;
 };
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const helpers: Record<string, any>;

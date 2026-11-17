@@ -28,19 +28,27 @@ One store holds everything. The 3D engine and the interface both read it and cha
 through the same actions.
 
 - `src/model/`: pure logic with unit tests. `types.ts` (data shapes), `plan.ts` (openings,
-  bounds, rooms, surroundings), `catalog.ts` (resolving a placed piece to its exact spec),
-  `layout.ts` (footprints, clearances, snapping, edits), `units.ts`.
+  bounds, rooms, surroundings), `catalog.ts` (resolving a placed piece to its exact spec:
+  size option, color variant, your size edits), `layout.ts` (footprints, clearances,
+  snapping, edits), `presets.ts` (the kinds of piece you can add in the app), `units.ts`.
 - `src/data/`: what ships with the app. `plans/` (one file per floor plan, in feet),
-  `catalog/ours.ts` (the real pieces we have picked, in inches), `index.ts` (registers
-  plans and items, and holds each plan's starting layout).
+  `catalog/ours.ts` (the real pieces we have picked, in inches), `catalog/basics.ts`
+  (generic stand-ins at typical sizes), `index.ts` (registers plans and items, and holds
+  each plan's starting layout).
 - `src/store/`: `index.ts` (state and every action, including undo), `library.ts` (saving
-  on this device), `prefs.ts` (per-device settings and URL options).
+  on this device: layouts, your own pieces, your size edits), `prefs.ts` (per-device
+  settings and URL options).
 - `src/engine/`: three.js only. `engine.ts` (views, walking, doors, measuring, minimap),
   `placement.ts` (furniture objects, selection guides, dragging, placing), `builder.js`
-  (floor plan to 3D, surroundings), `furniture.js` (model helpers and the hand-built
-  models), `materials.js`, `visuals.js` (time of day, sky, sunbeams, effects),
-  `thumbnails.ts`.
-- `src/ui/`: React panels. `App.tsx`, `panels.tsx`, `CatalogTray.tsx`, `Inspector.tsx`.
+  (floor plan to 3D, surroundings), `furniture.js` (the hand-built models), `materials.js`,
+  `visuals.js` (time of day, sky, sunbeams, effects), `thumbnails.ts`.
+- `src/engine/kit/`: the generic furniture kit. `parts.js` (shared building blocks),
+  `finishes.js` (fabric, wood, metal, stone and so on from a short description),
+  `seating.js`, `surfaces.js` (beds, tables, storage), `decor.js` (rugs, lamps, plants,
+  art, mirrors, curtains), `index.js` (the list of builders).
+- `src/ui/`: React panels. `App.tsx`, `panels.tsx`, `CatalogTray.tsx`, `Inspector.tsx`,
+  `PieceEditor.tsx` (add or edit your own piece), `Gallery.tsx` (a contact sheet of every
+  model at `/?gallery=1`, with `&group=seating` or `&variants=1`).
 - `tests/unit/`, `tests/e2e/`: tests. `tests/capture.mjs` and `tests/probe.mjs` take
   screenshots for comparing the look before and after a change (`npm run shots`).
 
@@ -49,15 +57,24 @@ inches and never depends on a plan, so every piece works in any home.
 
 ## Adding a furniture piece
 
+The quick way is in the app: Furnish, then "Add your own". That piece is saved on the
+device. To ship a piece with the app instead:
+
 1. Find the real dimensions. In the item's `notes`, say which figures are published and
    which are estimated. Set `estimate` when the overall size is not confirmed. Never guess
-   a size silently.
-2. Add an entry to `src/data/catalog/ours.ts`.
-3. If it needs its own shape, add a model to `src/engine/furniture.js` (`models.<name>`,
-   built in inches with the origin at the center of the footprint on the floor and the
-   back facing -z) and name it in the entry's `model`. Without one it renders as a block
-   at true size.
-4. Optionally add it to a plan's starting layout in `src/data/index.ts` with a new unique
+   a size silently. Every size shows a tag in the app: Published, Estimated, Typical
+   (stand-ins) or Edited.
+2. Add an entry to `src/data/catalog/ours.ts`. Most pieces need no modeling code: set
+   `kind` to a builder from `src/engine/kit/` (sofa, chair, bed, table, casegood, rug,
+   lamp, plant, art, mirror, curtains and more), tune it with `params`, and color it with
+   `finish`, for example `{ body: 'fabric:#2c3e57:velvet', legs: 'wood:walnut' }`. Add
+   `variants` to offer several colors. The comments at the top of each kit file list the
+   options, and `basics.ts` has an example of every kind.
+3. For an unusual shape, add a model to `src/engine/furniture.js` (`models.<name>`, built
+   in inches with the origin at the center of the footprint on the floor and the back
+   facing -z) and name it in the entry's `model`.
+4. Check it at `/?gallery=1`.
+5. Optionally add it to a plan's starting layout in `src/data/index.ts` with a new unique
    `id`. Existing saved layouts pick up new starting pieces once.
 
 ## Adding a floor plan
@@ -85,11 +102,12 @@ Done:
   named layouts per plan; plans swap at runtime; three.js 0.187 with new effects; a
   sample second plan; unit and smoke tests.
 
+- Stage 2: furniture library. Finishes, 14 generic builders, 65 stand-ins tagged "Typical
+  size", color swatches, size corrections with restore, adding and editing your own
+  pieces in the app, shopping status per piece.
+
 Next:
 - Deploy to Vercel (needs `npx vercel login` once).
-- Stage 2: furniture library. Finishes, generic builders (sofa, bed, table, storage, rug,
-  lamp, plant, art and more), about 50 stand-ins tagged "Typical size", color swatches,
-  editable sizes, adding your own piece in the app.
 - Stage 3: Sims-style controls. Layers (rugs under, wall pieces snap to walls, things on
   tables), alignment guides, rotate handle, multi-select, swap in place, outlines, walls
   that cut away with the camera. This is also where walls get built once at both heights

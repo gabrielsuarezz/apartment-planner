@@ -5,6 +5,7 @@ import { useApp } from '../store';
 import { CatalogTray } from './CatalogTray';
 import { Inspector } from './Inspector';
 import { Hint, IdentPanel, Joystick, LightBar, MeasureReadout, ModeBar, RoomsPanel, Toast, Toolbar } from './panels';
+import { PieceEditor } from './PieceEditor';
 
 const EngineContext = createContext<Engine | null>(null);
 export const useEngine = (): Engine | null => useContext(EngineContext);
@@ -28,7 +29,6 @@ export function App() {
       minimap: minimap.current!
     });
     setEngine(e);
-    e.renderThumbnails();
     (window as unknown as { __planner?: unknown }).__planner = e;
     return () => {
       e.dispose();
@@ -70,6 +70,7 @@ export function App() {
         <canvas id="minimap" className="panel" ref={minimap} aria-label="Minimap. Click to jump to a spot." />
         <Joystick />
         <Toast />
+        <PieceEditor />
       </div>
     </EngineContext.Provider>
   );

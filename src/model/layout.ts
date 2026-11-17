@@ -1,7 +1,7 @@
 /* Pure layout logic: footprints, clearances, snapping and the edits a layout supports.
    Positions are plan feet (x east, y south); rotation is degrees, 0 = back toward north. */
 import type { Catalog } from './catalog';
-import { isMounted, specFor } from './catalog';
+import { isMounted, placementOf, specFor, standsOnFloor } from './catalog';
 import type { Entry, Layout, Plan, SeedEntry } from './types';
 import { uid } from './units';
 
@@ -32,7 +32,8 @@ export function footprint(entry: Entry, catalog: Catalog): Footprint {
 
 /**
  * Everything a piece can bump into: fixtures, straight walls, and other floor-standing pieces.
- * Wall-mounted pieces hang above furniture, so they only collide with walls and fixtures.
+ * Only floor-standing pieces get in each other's way: wall pieces hang above furniture, rugs
+ * lie under it, and the rest sit on or hang over it.
  */
 export function obstacles(self: Entry, entries: Entry[], catalog: Catalog, walls: Collider[]): Box[] {
   const list: Box[] = [];
@@ -42,10 +43,9 @@ export function obstacles(self: Entry, entries: Entry[], catalog: Catalog, walls
       list.push({ x0: Math.min(c.ax, c.bx) - c.r, x1: Math.max(c.ax, c.bx) + c.r, y0: Math.min(c.ay, c.by) - c.r, y1: Math.max(c.ay, c.by) + c.r, wall: true });
     }
   }
-  const selfMounted = isMounted(specFor(self, catalog));
+  if (!standsOnFloor(specFor(self, catalog))) return list;
   for (const e of entries) {
-    if (e.uid === self.uid || selfMounted) continue;
-    if (isMounted(specFor(e, catalog))) continue;
+    if (e.uid === self.uid || !standsOnFloor(specFor(e, catalog))) continue;
     list.push(footprint(e, catalog));
   }
   return list;
@@ -105,9 +105,13 @@ export function newLayout(planId: string, name: string, entries: Entry[]): Layou
   return { id: `${planId}-${uid()}`, planId, name, entries, updatedAt: Date.now() };
 }
 
-/** Footprints of placed pieces, slightly inset, for walking collisions and the minimap. */
+/** Footprints of the pieces you cannot walk through, slightly inset, for walking and the minimap. */
 export function furnitureColliders(entries: Entry[], catalog: Catalog): Collider[] {
-  return entries.map((e) => {
+  const solid = entries.filter((e) => {
+    const p = placementOf(specFor(e, catalog));
+    return p === 'floor' || p === 'wall';
+  });
+  return solid.map((e) => {
     const b = footprint(e, catalog);
     return { kind: 'box', x0: b.x0 + 0.05, y0: b.y0 + 0.05, x1: b.x1 - 0.05, y1: b.y1 - 0.05, furniture: true };
   });

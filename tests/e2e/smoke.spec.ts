@@ -151,6 +151,60 @@ test('an arrangement survives a reload', async ({ page }) => {
   expect(after!.rot).not.toBe(sofa.rot);
 });
 
+test('add a piece of your own, place it, and find it again after a reload', async ({ page }) => {
+  const problems = await open(page, 'view=plan&tray=1');
+  await page.getByRole('button', { name: 'Add your own' }).click();
+  await page.locator('#pe-type').selectOption('dresser');
+  await page.getByRole('button', { name: 'Add and place it' }).click();
+  await expect(page.getByRole('alert')).toContainText('name');
+  await page.locator('#pe-name').fill('Test dresser');
+  await page.locator('#pe-w').fill('55');
+  await page.getByRole('button', { name: 'Add and place it' }).click();
+  await expect.poll(() => state(page, 'placing')).not.toBeNull();
+
+  const spot = await screenPoint(page, 22, 10.5);
+  await page.mouse.move(spot.x, spot.y);
+  await page.mouse.click(spot.x, spot.y);
+  expect((await entries(page)).some((e) => e.item === 'own-test-dresser')).toBe(true);
+  await expect(page.locator('#item-card .ic-name')).toHaveText('Test dresser');
+  await expect(page.locator('#item-card .ic-dims')).toContainText('55"');
+  await expect(page.locator('.ct-item[data-item="own-test-dresser"]')).toBeVisible();
+
+  await page.waitForTimeout(900);
+  await page.reload();
+  await page.waitForFunction(() => !!(window as any).__planner);
+  const ids = await page.evaluate(() => Object.keys((window as any).__app.store.getState().items));
+  expect(ids).toContain('own-test-dresser');
+  expect((await entries(page)).some((e) => e.item === 'own-test-dresser')).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test('recolor and resize a stand-in from its card', async ({ page }) => {
+  const problems = await open(page, 'fresh=1&view=plan&tray=1');
+  await page.locator('#catalog-search').fill('sofa, 3');
+  await page.locator('.ct-item[data-item="basic-sofa-3"]').click();
+  await expect.poll(() => state(page, 'placing')).not.toBeNull();
+  const spot = await screenPoint(page, 22, 10.5);
+  await page.mouse.move(spot.x, spot.y);
+  await page.mouse.click(spot.x, spot.y);
+  const sofa = (await entries(page)).find((e) => e.item === 'basic-sofa-3')!;
+  expect(sofa).toBeDefined();
+  await expect(page.locator('#item-card .ic-trust')).toHaveText('Typical size');
+
+  await page.locator('#item-card').getByRole('button', { name: 'Navy' }).click();
+  expect((await entries(page)).find((e) => e.uid === sofa.uid)).toMatchObject({ variant: 'navy' });
+
+  await page.getByRole('button', { name: 'Change size' }).click();
+  await page.locator('#size-w').fill('90');
+  await page.getByRole('button', { name: 'Save size' }).click();
+  await expect(page.locator('#item-card .ic-trust')).toHaveText('Size edited by you');
+  await expect(page.locator('#item-card .ic-dims')).toContainText('90"');
+  await page.getByRole('button', { name: /^Restore/ }).click();
+  await expect(page.locator('#item-card .ic-trust')).toHaveText('Typical size');
+  await expect(page.locator('#item-card .ic-dims')).toContainText('84"');
+  expect(problems).toEqual([]);
+});
+
 test('doors, measuring and views respond', async ({ page }) => {
   const problems = await open(page, 'fresh=1&view=overview&tray=0');
   await expect(page.locator('#doors-btn')).toHaveText('Open all doors');

@@ -131,6 +131,58 @@ describe('placing a new piece', () => {
   });
 });
 
+describe('your own pieces and edits', () => {
+  const lamp = { name: 'Test lamp', category: 'Floor lamp', kind: 'lamp', w: 14, d: 14, h: 60 };
+
+  it('adds a piece, gives it an id from its name, and can replace it', () => {
+    const id = actions.saveOwnItem(lamp);
+    expect(id).toBe('own-test-lamp');
+    expect(getState().items[id]).toMatchObject({ custom: true, name: 'Test lamp', rev: 1 });
+    expect(actions.saveOwnItem(lamp)).toBe('own-test-lamp-2');
+    actions.saveOwnItem({ ...lamp, id, h: 64 });
+    expect(getState().items[id]).toMatchObject({ h: 64, rev: 2 });
+    expect(getState().ownItems).toHaveLength(2);
+    actions.deleteOwnItem('own-test-lamp-2');
+    actions.deleteOwnItem(id);
+    expect(getState().ownItems).toHaveLength(0);
+  });
+  it('removes every placed copy when a piece is deleted', () => {
+    const id = actions.saveOwnItem(lamp);
+    actions.addEntry({ uid: 'l1', item: id, x: 5, y: 5, rot: 0 }, false);
+    actions.createLayout('Other', 'copy');
+    expect(entries().some((e) => e.item === id)).toBe(true);
+    actions.deleteOwnItem(id);
+    expect(Object.values(getState().layouts).some((l) => l.entries.some((e) => e.item === id))).toBe(false);
+    expect(getState().items[id]).toBeUndefined();
+    expect(getState().past).toHaveLength(0);
+    actions.deleteLayout();
+  });
+  it('corrects a size for every copy and can restore it', () => {
+    const id = 'offerup-curved-boucle-sofa';
+    actions.setItemSize(id, { w: 92, d: 37.5, h: 30 });
+    expect(getState().items[id]).toMatchObject({ w: 92, d: 37.5, original: { w: 96, d: 38, h: 30 } });
+    actions.setItemSize(id, { w: -4, d: NaN, h: 31 });
+    expect(getState().items[id]).toMatchObject({ w: 92, d: 37.5, h: 31 });
+    actions.resetItemSize(id);
+    expect(getState().items[id]).toMatchObject({ w: 96, d: 38, h: 30 });
+    expect(getState().items[id].original).toBeUndefined();
+  });
+  it('leaves pieces with fixed size options alone', () => {
+    actions.setItemSize('tv-4k-led', { w: 10, d: 10, h: 10 });
+    expect(getState().items['tv-4k-led'].w).toBe(57.2);
+  });
+  it('remembers a shopping status and a color choice', () => {
+    actions.setItemStatus('cb2-drommen-queen', 'bought');
+    expect(getState().items['cb2-drommen-queen'].status).toBe('bought');
+    actions.setItemStatus('cb2-drommen-queen', 'idea');
+    actions.addEntry({ uid: 's1', item: 'basic-sofa-3', x: 20, y: 28, rot: 0 }, false);
+    actions.setVariant('s1', 'navy');
+    expect(entries().find((e) => e.uid === 's1')!.variant).toBe('navy');
+    actions.undo();
+    expect(entries().find((e) => e.uid === 's1')!.variant).toBeUndefined();
+  });
+});
+
 describe('layouts and plans', () => {
   it('copies, renames, switches and deletes layouts', () => {
     const main = currentLayout()!;

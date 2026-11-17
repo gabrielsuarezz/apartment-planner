@@ -1,7 +1,7 @@
 /* The Furnish tray: browse the catalog by category, then drag a piece into the room or
    click it and click the floor. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { GROUPS, groupOf, priceOf } from '../model/catalog';
+import { GROUPS, groupOf, priceOf, searchText, sizeTrust } from '../model/catalog';
 import type { CatalogItem } from '../model/types';
 import { inchesRound } from '../model/units';
 import { actions, currentEntries, useApp } from '../store';
@@ -9,8 +9,11 @@ import { useEngine } from './App';
 
 function metaLine(s: CatalogItem): string {
   if (s.sizes) return Object.keys(s.sizes).map((k) => s.sizes![k].label || k + '"').join(' · ');
-  return `${s.brand ? s.brand + ' · ' : ''}${inchesRound(s.w)} × ${inchesRound(s.d)}`;
+  const size = s.placement === 'wall' || s.mount === 'wall' ? `${inchesRound(s.w)} × ${inchesRound(s.h)}` : `${inchesRound(s.w)} × ${inchesRound(s.d)}`;
+  return `${s.brand ? s.brand + ' · ' : ''}${size}`;
 }
+
+const BADGE = { published: '', estimated: 'Est. size', typical: 'Typical size', edited: 'Size edited' } as const;
 
 export function CatalogTray() {
   const engine = useEngine();
@@ -26,18 +29,19 @@ export function CatalogTray() {
 
   const list = useMemo(() => Object.values(items), [items]);
   const present = useMemo(() => new Set<string>(list.map(groupOf)), [list]);
-  const tabs = GROUPS.filter(([id]) => id === 'all' || present.has(id));
-  const active = group === 'all' || present.has(group) ? group : 'all';
+  const tabs: [string, string][] = [['ours', 'Ours'], ...GROUPS.filter(([id]) => present.has(id)), ['all', 'All']];
+  const active = tabs.some(([id]) => id === group) ? group : 'ours';
   const counts = useMemo(() => {
     const n: Record<string, number> = {};
     entries.forEach((e) => (n[e.item] = (n[e.item] || 0) + 1));
     return n;
   }, [entries]);
   const q = query.trim().toLowerCase();
-  const visible = list.filter((s) => {
-    const hay = [s.name, s.brand, s.category, s.material].join(' ').toLowerCase();
-    return (active === 'all' || groupOf(s) === active) && (!q || hay.includes(q));
-  });
+  // A search looks through everything; otherwise the tab decides. Real pieces come before stand-ins.
+  const visible = useMemo(() => {
+    const match = (s: CatalogItem) => (q ? searchText(s).includes(q) : active === 'all' || (active === 'ours' ? !s.generic : groupOf(s) === active));
+    return list.filter(match).sort((a, b) => Number(!!a.generic) - Number(!!b.generic));
+  }, [list, q, active]);
 
   // Other panels move out of the tray's way using its height.
   useEffect(() => {
@@ -49,6 +53,11 @@ export function CatalogTray() {
     watch.observe(el);
     return () => watch.disconnect();
   }, [open, mode]);
+
+  // Pictures are rendered for what is on show, and again when a piece changes.
+  useEffect(() => {
+    if (engine && open) engine.requestThumbnails(visible.map((s) => s.id));
+  }, [engine, open, visible]);
 
   function pick(id: string, pointerType: string): void {
     if (!engine) return;
@@ -95,28 +104,31 @@ export function CatalogTray() {
         <span className="ct-title">Furnish</span>
         <div className="ct-tabs" role="group" aria-label="Category">
           {tabs.map(([id, label]) => (
-            <button key={id} type="button" aria-pressed={active === id} onClick={() => actions.setTrayGroup(id)}>{label}</button>
+            <button key={id} type="button" aria-pressed={!q && active === id} onClick={() => { setQuery(''); actions.setTrayGroup(id); }}>{label}</button>
           ))}
         </div>
         <input
           type="search"
           id="catalog-search"
-          placeholder="Search furniture"
-          aria-label="Search furniture"
+          placeholder="Search all furniture"
+          aria-label="Search all furniture"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
+        <button type="button" className="ct-add" onClick={() => actions.openEditor(null)}>Add your own</button>
         <button type="button" className="ct-close" aria-label="Close catalog" onClick={() => actions.setTrayOpen(false)}>×</button>
       </div>
       <ul className="ct-items">
         {visible.map((s) => {
           const n = counts[s.id] || 0;
           const price = priceOf(s);
+          const badge = BADGE[sizeTrust(s)];
           return (
             <li key={s.id}>
               <button
                 type="button"
                 className={'ct-item' + (thumbs[s.id] ? ' has-thumb' : '')}
+                data-item={s.id}
                 aria-label={`${s.name}${s.brand ? ', ' + s.brand : ''}. Drag into the room or press to place.`}
                 onPointerDown={(e) => onTileDown(e, s.id)}
                 onClick={(e) => { if (e.detail === 0) pick(s.id, 'key'); }}
@@ -124,8 +136,7 @@ export function CatalogTray() {
                 <span className="ct-thumb">
                   {thumbs[s.id] && <img alt="" draggable={false} src={thumbs[s.id]} />}
                   {n > 0 && <span className="ct-count" title={`${n} in your home`}>{n}</span>}
-                  {s.estimate && <span className="ct-badge">Est. size</span>}
-                  {s.generic && <span className="ct-badge">Typical size</span>}
+                  {badge && <span className={'ct-badge' + (s.generic ? ' typical' : '')}>{badge}</span>}
                   {price && <span className="ct-price">{price}</span>}
                 </span>
                 <span className="ct-name">{s.name}</span>
@@ -135,7 +146,11 @@ export function CatalogTray() {
           );
         })}
       </ul>
-      {visible.length === 0 && <p className="ct-empty">Nothing matches that search. Try a brand, like IKEA, or a word like sofa.</p>}
+      {visible.length === 0 && (
+        <p className="ct-empty">
+          {q ? 'Nothing matches that search. Try a brand, like IKEA, or a word like sofa.' : 'Nothing here yet. Use “Add your own” to put a piece of yours in the catalog.'}
+        </p>
+      )}
       <div className="ct-foot">
         <span>Drag a piece into the room, or click it and then click the floor. <kbd>R</kbd> rotates, <kbd>Esc</kbd> cancels, <kbd>B</kbd> opens and closes this tray.</span>
         <button type="button" className="link-btn" id="reset-furniture" onClick={() => actions.resetLayout()}>Reset layout</button>

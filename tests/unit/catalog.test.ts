@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_ITEMS, BUILTIN_PLANS, STARTING_LAYOUTS } from '../../src/data';
-import { buildKey, displayName, groupOf, isMounted, priceOf, sizeLabel, specFor } from '../../src/model/catalog';
+import { applyOverride, buildKey, displayName, groupOf, isMounted, mergeCatalog, ownItemId, placementOf, priceNumber, priceOf, sizeLabel, sizeTrust, specFor, standsOnFloor } from '../../src/model/catalog';
 import type { Catalog } from '../../src/model/catalog';
 import type { Entry } from '../../src/model/types';
 
@@ -64,14 +64,78 @@ describe('labels', () => {
     expect(isMounted(catalog['cb2-drommen-queen'])).toBe(false);
   });
   it('changes the build key only when the model would change', () => {
+    const key = (e: Entry, c: Catalog = catalog) => buildKey(specFor(e, c));
     const a = entry('tv-4k-led', { size: 65, elev: 42 });
-    expect(buildKey(a)).toBe(buildKey({ ...a, x: 9, y: 9, rot: 90 }));
-    expect(buildKey(a)).not.toBe(buildKey({ ...a, size: 75 }));
-    expect(buildKey(a)).not.toBe(buildKey({ ...a, elev: 44 }));
+    expect(key(a)).toBe(key({ ...a, x: 9, y: 9, rot: 90 }));
+    expect(key(a)).not.toBe(key({ ...a, size: 75 }));
+    expect(key(a)).not.toBe(key({ ...a, elev: 44 }));
+    const sofa = entry('basic-sofa-3');
+    expect(key(sofa)).not.toBe(key({ ...sofa, variant: 'navy' }));
+    const resized = mergeCatalog(BUILTIN_ITEMS, [], { 'basic-sofa-3': { w: 90, rev: 1 } });
+    expect(key(sofa)).not.toBe(key(sofa, resized));
+  });
+});
+
+describe('variants, placement and edits', () => {
+  it('uses the first color variant unless another is chosen', () => {
+    expect(specFor(entry('basic-sofa-3'), catalog).variant).toBe('oatmeal');
+    const navy = specFor(entry('basic-sofa-3', { variant: 'navy' }), catalog);
+    expect(navy.variant).toBe('navy');
+    expect(navy.finish).toMatchObject({ body: 'fabric:#2c3e57:linen', legs: 'wood:walnut' });
+    expect(specFor(entry('basic-sofa-3', { variant: 'nope' }), catalog).variant).toBe('oatmeal');
+  });
+  it('knows where each kind of piece lives', () => {
+    expect(placementOf(catalog['basic-rug-5x8'])).toBe('rug');
+    expect(placementOf(catalog['basic-art-large'])).toBe('wall');
+    expect(placementOf(catalog['tv-4k-led'])).toBe('wall');
+    expect(placementOf(catalog['basic-sofa-3'])).toBe('floor');
+    expect(standsOnFloor(catalog['basic-rug-5x8'])).toBe(false);
+  });
+  it('tags how far a size can be trusted', () => {
+    expect(sizeTrust(catalog['cb2-drommen-queen'])).toBe('published');
+    expect(sizeTrust(catalog['offerup-curved-boucle-sofa'])).toBe('estimated');
+    expect(sizeTrust(catalog['basic-sofa-3'])).toBe('typical');
+    expect(sizeTrust(applyOverride(catalog['offerup-curved-boucle-sofa'], { w: 92 }))).toBe('edited');
+  });
+  it('applies a size edit and remembers the shipped size', () => {
+    const edited = applyOverride(catalog['offerup-curved-boucle-sofa'], { w: 92, d: 38, h: 30, rev: 2 });
+    expect([edited.w, edited.d, edited.h]).toEqual([92, 38, 30]);
+    expect(edited.original).toEqual({ w: 96, d: 38, h: 30 });
+    expect(edited.rev).toBe(2);
+    expect(applyOverride(catalog['cb2-drommen-queen'], { w: 65.25 }).original).toBeUndefined();
+    expect(applyOverride(catalog['tv-4k-led'], { w: 10 }).w).toBe(57.2);
+  });
+  it('merges shipped pieces, your own, and your edits', () => {
+    const own = [{ id: 'own-shelf', name: 'Shelf', category: 'Storage', w: 30, d: 10, h: 60 }];
+    const merged = mergeCatalog(BUILTIN_ITEMS, own, { 'own-shelf': { status: 'bought' } });
+    expect(merged['own-shelf']).toMatchObject({ custom: true, status: 'bought' });
+    expect(Object.keys(merged)).toHaveLength(BUILTIN_ITEMS.length + 1);
+  });
+  it('makes a readable id for a new piece and avoids collisions', () => {
+    expect(ownItemId('West Elm Harmony Sofa (82")', () => false)).toBe('own-west-elm-harmony-sofa-82');
+    const taken = new Set(['own-lamp', 'own-lamp-2']);
+    expect(ownItemId('Lamp', (id) => taken.has(id))).toBe('own-lamp-3');
+    expect(ownItemId('???', () => false)).toBe('own-piece');
+  });
+  it('reads a price as a number', () => {
+    expect(priceNumber(catalog['ikea-stockholm-oval-walnut'])).toBe(449.99);
+    expect(priceNumber(catalog['tv-4k-led'])).toBeNull();
   });
 });
 
 describe('built-in data', () => {
+  it('gives every stand-in a builder, a typical-size tag and distinct variant ids', () => {
+    const kinds = new Set(['sofa', 'ottoman', 'chair', 'bed', 'table', 'casegood', 'shelf', 'rug', 'lamp', 'plant', 'art', 'mirror', 'curtains', 'person']);
+    const generic = BUILTIN_ITEMS.filter((i) => i.generic);
+    expect(generic.length).toBeGreaterThanOrEqual(50);
+    for (const i of generic) {
+      expect(kinds.has(i.kind!), i.id).toBe(true);
+      expect(i.id.startsWith('basic-')).toBe(true);
+      expect(i.notes).toContain('stand-in');
+      if (i.variants) expect(new Set(i.variants.map((v) => v.id)).size).toBe(i.variants.length);
+      if (placementOf(i) === 'wall') expect(i.defaultElev).toBeGreaterThan(0);
+    }
+  });
   it('has unique item ids and positive sizes', () => {
     expect(new Set(BUILTIN_ITEMS.map((i) => i.id)).size).toBe(BUILTIN_ITEMS.length);
     for (const i of BUILTIN_ITEMS) {

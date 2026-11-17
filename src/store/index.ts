@@ -4,9 +4,9 @@ import { createStore } from 'zustand/vanilla';
 import { useStore } from 'zustand';
 import { BUILTIN_ITEMS, BUILTIN_PLANS, STARTING_LAYOUTS } from '../data';
 import type { Catalog } from '../model/catalog';
-import { specFor } from '../model/catalog';
+import { mergeCatalog, ownItemId, specFor } from '../model/catalog';
 import { cloneEntries, elevated, newLayout, rotated, seedEntries } from '../model/layout';
-import type { Entry, Layout, Light, Mode, Plan } from '../model/types';
+import type { CatalogItem, Entry, ItemOverride, Layout, Light, Mode, Plan, Status } from '../model/types';
 import { uid } from '../model/units';
 import { loadLibrary, saveLibrary } from './library';
 import { fresh, prefs, urlOption } from './prefs';
@@ -14,7 +14,12 @@ import { fresh, prefs, urlOption } from './prefs';
 export interface AppState {
   ready: boolean;
   plans: Record<string, Plan>;
+  /** the working catalog: shipped items plus your own, with your edits applied */
   items: Catalog;
+  /** pieces added in the app */
+  ownItems: CatalogItem[];
+  /** size and status edits to any item, by item id */
+  overrides: Record<string, ItemOverride>;
   layouts: Record<string, Layout>;
   /** ids of starting-layout pieces already introduced, per plan */
   seeded: Record<string, string[]>;
@@ -37,6 +42,8 @@ export interface AppState {
   anyDoorClosed: boolean;
   toast: { id: number; msg: string } | null;
   thumbs: Record<string, string>;
+  /** the add-or-edit piece dialog: null when closed, id null for a new piece */
+  editor: { id: string | null } | null;
   past: Entry[][];
   future: Entry[][];
 }
@@ -63,7 +70,9 @@ function initialState(): AppState {
   return {
     ready: false,
     plans,
-    items: byId(BUILTIN_ITEMS),
+    items: mergeCatalog(BUILTIN_ITEMS, [], {}),
+    ownItems: [],
+    overrides: {},
     layouts: {},
     seeded: {},
     planId,
@@ -73,7 +82,8 @@ function initialState(): AppState {
     hq: flag('hq', prefs.get('hq', !coarse && wide)),
     cutaway: walls ? walls === 'cut' : prefs.get('cutaway', true),
     trayOpen: flag('tray', prefs.get('tray', typeof innerWidth === 'undefined' || innerWidth > 720)),
-    trayGroup: prefs.get('trayGroup', 'all'),
+    trayGroup: prefs.get('trayGroup', 'ours'),
+    editor: null,
     measureOn: false,
     measureText: '',
     selected: null,
@@ -265,11 +275,84 @@ export const actions = {
     else commit(currentEntries(s).map((x) => (x.uid === e.uid ? { ...x, elev } : x)), { coalesce: 'elev:' + e.uid });
   },
 
+  /** Switch a placed piece to another of its item's color variants. */
+  setVariant(id: string, variant: string): void {
+    const s = getState();
+    if (s.placing && s.placing.uid === id) {
+      set({ placing: { ...s.placing, variant } });
+      return;
+    }
+    commit(currentEntries(s).map((e) => (e.uid === id ? { ...e, variant } : e)));
+  },
+
   resetLayout(): void {
     const s = getState();
     commit(seedEntries(STARTING_LAYOUTS[s.planId] || []));
     set({ selected: null, placing: null, placingSticky: false });
     actions.toast('Furniture reset to the starting layout');
+  },
+
+  /* ----- the catalog ----- */
+  /** Add a piece of your own, or replace one you added before. Returns its id. */
+  saveOwnItem(item: Omit<CatalogItem, 'id'> & { id?: string }): string {
+    const s = getState();
+    const id = item.id || ownItemId(item.name, (x) => !!s.items[x]);
+    const prev = s.ownItems.find((x) => x.id === id);
+    const next: CatalogItem = { ...item, id, custom: true, rev: (prev?.rev || 0) + 1 };
+    const ownItems = prev ? s.ownItems.map((x) => (x.id === id ? next : x)) : [...s.ownItems, next];
+    set({ ownItems, items: mergeCatalog(BUILTIN_ITEMS, ownItems, s.overrides) });
+    actions.toast(prev ? `Saved ${next.name}` : `Added ${next.name} to your pieces`);
+    return id;
+  },
+  /** Remove one of your own pieces, along with every placed copy of it in every layout. */
+  deleteOwnItem(id: string): void {
+    const s = getState();
+    const item = s.ownItems.find((x) => x.id === id);
+    if (!item) return;
+    const ownItems = s.ownItems.filter((x) => x.id !== id);
+    const overrides = { ...s.overrides };
+    delete overrides[id];
+    const layouts: Record<string, Layout> = {};
+    for (const [k, l] of Object.entries(s.layouts)) {
+      layouts[k] = l.entries.some((e) => e.item === id) ? { ...l, entries: l.entries.filter((e) => e.item !== id), updatedAt: Date.now() } : l;
+    }
+    gesture = null;
+    set({
+      ownItems, overrides, layouts,
+      items: mergeCatalog(BUILTIN_ITEMS, ownItems, overrides),
+      past: [], future: [],
+      selected: null,
+      placing: s.placing && s.placing.item === id ? null : s.placing
+    });
+    actions.toast(`Deleted ${item.name}`);
+  },
+  /** Correct an item's overall size in inches. Applies to every placed copy. */
+  setItemSize(id: string, size: { w?: number; d?: number; h?: number }): void {
+    const s = getState();
+    const item = s.items[id];
+    if (!item || item.sizes) return;
+    const clean = (v: number | undefined, fallback: number) => (v != null && Number.isFinite(v) && v > 0 ? Math.min(600, Math.round(v * 100) / 100) : fallback);
+    const prev = s.overrides[id] || {};
+    const o: ItemOverride = { ...prev, w: clean(size.w, item.w), d: clean(size.d, item.d), h: clean(size.h, item.h), rev: (prev.rev || 0) + 1 };
+    const overrides = { ...s.overrides, [id]: o };
+    set({ overrides, items: mergeCatalog(BUILTIN_ITEMS, s.ownItems, overrides) });
+  },
+  /** Go back to the size an item shipped with. */
+  resetItemSize(id: string): void {
+    const s = getState();
+    const prev = s.overrides[id];
+    if (!prev) return;
+    const o: ItemOverride = { rev: (prev.rev || 0) + 1 };
+    if (prev.status) o.status = prev.status;
+    const overrides = { ...s.overrides, [id]: o };
+    set({ overrides, items: mergeCatalog(BUILTIN_ITEMS, s.ownItems, overrides) });
+    actions.toast('Size restored');
+  },
+  setItemStatus(id: string, status: Status): void {
+    const s = getState();
+    if (!s.items[id]) return;
+    const overrides = { ...s.overrides, [id]: { ...(s.overrides[id] || {}), status } };
+    set({ overrides, items: mergeCatalog(BUILTIN_ITEMS, s.ownItems, overrides) });
   },
 
   /* ----- placing a new piece ----- */
@@ -379,6 +462,13 @@ export const actions = {
   setThumb(id: string, url: string): void {
     set({ thumbs: { ...getState().thumbs, [id]: url } });
   },
+  /** Open the dialog to add a piece (null) or edit one of your own. */
+  openEditor(id: string | null): void {
+    set({ editor: { id } });
+  },
+  closeEditor(): void {
+    set({ editor: null });
+  },
   toast(msg: string): void {
     set({ toast: { id: Date.now() + Math.random(), msg } });
   }
@@ -416,18 +506,26 @@ let saving = false;
 
 export async function initStore(): Promise<void> {
   const saved = fresh ? null : await loadLibrary();
-  if (saved) set({ layouts: saved.layouts, seeded: saved.seeded });
+  if (saved) {
+    set({
+      layouts: saved.layouts,
+      seeded: saved.seeded,
+      ownItems: saved.ownItems,
+      overrides: saved.overrides,
+      items: mergeCatalog(BUILTIN_ITEMS, saved.ownItems, saved.overrides)
+    });
+  }
   ensureLayout();
   set({ ready: true });
 
   if (fresh || saving) return;
   saving = true;
   store.subscribe((s, prev) => {
-    if (s.layouts === prev.layouts && s.seeded === prev.seeded) return;
+    if (s.layouts === prev.layouts && s.seeded === prev.seeded && s.ownItems === prev.ownItems && s.overrides === prev.overrides) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       const now = getState();
-      void saveLibrary({ layouts: now.layouts, seeded: now.seeded });
+      void saveLibrary({ layouts: now.layouts, seeded: now.seeded, ownItems: now.ownItems, overrides: now.overrides });
     }, 400);
   });
 }

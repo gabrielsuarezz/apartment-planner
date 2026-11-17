@@ -119,6 +119,26 @@ export interface SizeOption {
 
 export type ItemGroup = 'beds' | 'seating' | 'tables' | 'storage' | 'lighting' | 'decor' | 'rugs' | 'tv' | 'other';
 
+/** Where a piece lives: on the floor, flat under furniture, on a wall, on top of something, or hung from the ceiling. */
+export type Placement = 'floor' | 'rug' | 'wall' | 'surface' | 'ceiling';
+
+/**
+ * Finishes by part name. Each value is a short description read by engine/kit/finishes:
+ * "fabric:#d8d2c4:linen", "wood:walnut", "metal:brass", "paint:#2f4858", "stone:marble".
+ */
+export type FinishMap = Record<string, string>;
+
+export interface Variant {
+  id: string;
+  name: string;
+  /** color shown on the swatch button */
+  swatch: string;
+  /** finishes this variant changes; the rest come from the item */
+  finish: FinishMap;
+}
+
+export type Status = 'idea' | 'shortlist' | 'bought';
+
 export interface CatalogItem {
   id: string;
   name: string;
@@ -127,6 +147,13 @@ export interface CatalogItem {
   group?: ItemGroup;
   /** name of a hand-built model in engine/furniture */
   model?: string;
+  /** name of a generic builder in engine/kit, used when there is no hand-built model */
+  kind?: string;
+  /** options for the generic builder (number of seats, leg style, drawer rows and so on) */
+  params?: Record<string, unknown>;
+  finish?: FinishMap;
+  variants?: Variant[];
+  placement?: Placement;
   /** width (side to side), depth (back to front), height, in inches */
   w: number;
   d: number;
@@ -140,6 +167,13 @@ export interface CatalogItem {
   estimate?: string;
   /** a stand-in at a typical size, not a real product */
   generic?: boolean;
+  /** added in the app rather than shipped with it */
+  custom?: boolean;
+  /** which kind of piece it was added as (see model/presets), so it can be reopened for editing */
+  preset?: string;
+  status?: Status;
+  /** where to buy or see it */
+  link?: string;
   material?: string;
   price?: string;
   designer?: string;
@@ -147,12 +181,26 @@ export interface CatalogItem {
   sources?: string[];
   options?: Record<string, unknown>;
   color?: string;
+  /** the size as shipped, kept when w/d/h have been edited in the app */
+  original?: { w: number; d: number; h: number };
+  /** bumped on every edit so 3D models and thumbnails know to rebuild */
+  rev?: number;
 }
 
-/** A catalog item with its size option and adjustable height resolved for one placed piece. */
+/** What the app lets you change on any item without replacing it. */
+export interface ItemOverride {
+  w?: number;
+  d?: number;
+  h?: number;
+  status?: Status;
+  rev?: number;
+}
+
+/** A catalog item with its size option, color variant and adjustable height resolved for one placed piece. */
 export interface Spec extends CatalogItem {
   size?: string | number;
   elev?: number;
+  variant?: string;
 }
 
 export interface Entry {
@@ -167,6 +215,8 @@ export interface Entry {
   rot: number;
   size?: string | number;
   elev?: number;
+  /** id of the chosen color variant */
+  variant?: string;
 }
 
 export interface Layout {

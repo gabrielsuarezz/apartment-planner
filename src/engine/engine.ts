@@ -7,8 +7,10 @@ import type { Apartment, Door } from './builder.js';
 import { buildMaterials } from './materials.js';
 import { createPlacement } from './placement';
 import type { PointerLike } from './placement';
-import { renderThumbnails } from './thumbnails';
+import { queueThumbnails } from './thumbnails';
+import type { ThumbRequest } from './thumbnails';
 import { initVisuals } from './visuals.js';
+import { buildKey, specFor } from '../model/catalog';
 import type { Collider } from '../model/layout';
 import { FACING_YAW, planBounds, roomCenter, roomInterior } from '../model/plan';
 import type { Bounds, Mode, Plan, Room } from '../model/types';
@@ -822,6 +824,7 @@ export function createEngine(els: EngineEls) {
 
   const startRoom = urlOption('room');
   if (startRoom) focusRoom(startRoom);
+  const thumbKeys = new Map<string, string>();
 
   return {
     /** Handles for tuning and tests; nothing in the app depends on this. */
@@ -846,9 +849,19 @@ export function createEngine(els: EngineEls) {
     setJoystick(x: number, y: number): void {
       joy.x = x; joy.y = y;
     },
-    /** Renders a small picture of every catalog item for the tray. */
-    renderThumbnails(): void {
-      renderThumbnails(Object.values(getState().items), getState().items, actions.setThumb);
+    /** Renders tray pictures for the given items, skipping any that are already up to date. */
+    requestThumbnails(ids: string[]): void {
+      const items = getState().items;
+      const todo: ThumbRequest[] = [];
+      for (const id of ids) {
+        const item = items[id];
+        if (!item) continue;
+        const k = buildKey(specFor({ item: id }, items));
+        if (thumbKeys.get(id) === k) continue;
+        thumbKeys.set(id, k);
+        todo.push({ item, key: id });
+      }
+      queueThumbnails(todo, items, actions.setThumb);
     },
     dispose(): void {
       cancelAnimationFrame(raf);
