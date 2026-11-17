@@ -13,7 +13,7 @@ import { initVisuals } from './visuals.js';
 import { buildKey, specFor } from '../model/catalog';
 import type { Collider } from '../model/layout';
 import { FACING_YAW, planBounds, roomCenter, roomInterior } from '../model/plan';
-import type { Bounds, Mode, Plan, Room } from '../model/types';
+import type { Bounds, Mode, Plan, Room, WallMode } from '../model/types';
 import { fmt, fmtShort } from '../model/units';
 import { actions, currentPlan, getState, store } from '../store';
 import { prefs, urlOption } from '../store/prefs';
@@ -133,7 +133,7 @@ export function createEngine(els: EngineEls) {
   }
 
   let mode: Mode = getState().mode;
-  let cutaway = getState().cutaway;
+  let wallMode: WallMode = getState().walls;
   const activeCam = (): T.Camera => (mode === 'walk' ? walkCam : mode === 'plan' ? ortho : persp);
 
   function resize(): void {
@@ -155,14 +155,13 @@ export function createEngine(els: EngineEls) {
   let surround: T.Group | null = null;
   let doorState: Record<string, boolean> = {};
 
-  function rebuild(wallH: number): void {
+  function rebuild(): void {
     if (built) {
       scene.remove(apt.root);
       apt.root.traverse((o) => { const g = (o as T.Mesh).geometry; if (g) g.dispose(); });
     }
-    apt = buildApartment(plan, M, { wallHeight: wallH });
+    apt = buildApartment(plan, M, { cutHeight: CUT_H });
     built = true;
-    apt.wallH = wallH;
     apt.doors.forEach((d) => {
       if (doorState[d.key] !== undefined) d.open = doorState[d.key];
       d.t = d.open ? 1 : 0;
@@ -170,12 +169,41 @@ export function createEngine(els: EngineEls) {
     });
     apt.ceiling.visible = mode === 'walk';
     scene.add(apt.root);
+    applyWalls();
     lightsAt = '';
     miniKey = '';
     invalidate();
     visuals.onRebuild();
     placement.refresh();
     syncDoors();
+  }
+
+  /* Walls stand at full height when walking and in the plan view. In the 3D view they follow
+     the setting: all up, all cut low, or (cutaway) inside walls low and an outside wall up
+     only while the camera sees its room side, so the near walls never hide the rooms. */
+  function applyWalls(): void {
+    if (!built) return;
+    let changed: boolean;
+    if (mode !== 'overview' || wallMode === 'up') changed = apt.setWalls(() => true);
+    else if (wallMode === 'down') changed = apt.setWalls(() => false);
+    else {
+      const cx = persp.position.x, cy = persp.position.z;
+      changed = apt.setWalls((w) => {
+        if (!w.ext || !w.out) return false;
+        const dx = cx - w.mid[0], dy = cy - w.mid[1];
+        // how squarely the camera faces the wall's outdoor side: 1 head-on, 0 edge-on, below 0 from indoors
+        const facing = ((dx * w.n[0] + dy * w.n[1]) * w.out) / (Math.hypot(dx, dy) || 1);
+        // a little slack either way stops a wall flickering while the view turns past edge-on
+        return w.up ? facing < 0.1 : facing < -0.04;
+      });
+    }
+    if (changed) invalidate();
+  }
+
+  /** False for a door leaf belonging to the hidden copy of its wall. */
+  function shown(o: T.Object3D | null): boolean {
+    for (; o; o = o.parent) if (!o.visible) return false;
+    return true;
   }
 
   // Only the three ceiling lights nearest the walker are live, which keeps walk mode fast.
@@ -208,13 +236,12 @@ export function createEngine(els: EngineEls) {
   }
 
   /* ---------- modes ---------- */
-  const wantWallH = (): number => (mode === 'overview' && cutaway ? CUT_H : plan.ceiling);
-
   function applyMode(m: Mode): void {
     mode = m;
     orbit.enabled = m === 'overview';
     planCtl.enabled = m === 'plan';
-    if (!built || apt.wallH !== wantWallH()) rebuild(wantWallH());
+    if (!built) rebuild();
+    applyWalls();
     apt.ceiling.visible = m === 'walk';
     invalidate();
     els.labels.hidden = m === 'walk';
@@ -428,7 +455,7 @@ export function createEngine(els: EngineEls) {
     if (moved > 6 || !quick) return;
     if (measure.on) { measureClick(e); return; }
     setRay(e);
-    const hit = ray.intersectObjects(apt.clickables, false)[0];
+    const hit = ray.intersectObjects(apt.clickables, false).find((h) => shown(h.object));
     if (hit && hit.object.userData.door) toggleDoor(hit.object.userData.door as Door);
     else placement.deselect();
   });
@@ -452,7 +479,10 @@ export function createEngine(els: EngineEls) {
     ctl.target.z = tz;
     ctl.target.y = 0;
   }
-  orbit.addEventListener('change', () => { if (!tween) clampTarget(); });
+  orbit.addEventListener('change', () => {
+    if (!tween) clampTarget();
+    if (wallMode === 'auto') applyWalls();
+  });
   planCtl.addEventListener('change', () => { if (!tween) clampTarget(); });
 
   let wheelAnchor: T.Vector3 | null = null;
@@ -743,20 +773,20 @@ export function createEngine(els: EngineEls) {
     sizeMini();
     visuals.setPlan(plan, B);
     visuals.applyPreset(getState().light);
-    rebuild(wantWallH());
+    rebuild();
   }
 
   /* ---------- store wiring ---------- */
   const unsubscribe = store.subscribe((s, prev) => {
     if (s.planId !== prev.planId) {
       mode = s.mode;
-      cutaway = s.cutaway;
+      wallMode = s.walls;
       mountPlan();
       applyMode(s.mode);
     } else {
-      if (s.cutaway !== prev.cutaway) {
-        cutaway = s.cutaway;
-        if (mode === 'overview') rebuild(wantWallH());
+      if (s.walls !== prev.walls) {
+        wallMode = s.walls;
+        applyWalls();
       }
       if (s.mode !== prev.mode) applyMode(s.mode);
     }

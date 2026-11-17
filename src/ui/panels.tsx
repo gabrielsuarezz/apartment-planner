@@ -197,7 +197,7 @@ export function Toolbar() {
   const engine = useEngine();
   const trayOpen = useApp((s) => s.trayOpen);
   const measureOn = useApp((s) => s.measureOn);
-  const cutaway = useApp((s) => s.cutaway);
+  const walls = useApp((s) => s.walls);
   const anyDoorClosed = useApp((s) => s.anyDoorClosed);
   const canUndo = useApp((s) => s.past.length > 0);
   const canRedo = useApp((s) => s.future.length > 0);
@@ -214,8 +214,9 @@ export function Toolbar() {
       <span className="seg walls-only" role="group" aria-label="Wall height">
         <span className="sep" />
         <span className="seg-label">Walls</span>
-        <button type="button" id="walls-full" aria-pressed={!cutaway} onClick={() => actions.setCutaway(false)}>Full</button>
-        <button type="button" id="walls-cut" aria-pressed={cutaway} onClick={() => actions.setCutaway(true)}>Cutaway</button>
+        <button type="button" id="walls-up" aria-pressed={walls === 'up'} title="Every wall at full height" onClick={() => actions.setWalls('up')}>Up</button>
+        <button type="button" id="walls-auto" aria-pressed={walls === 'auto'} title="Walls between you and the rooms drop out of the way as you turn the view" onClick={() => actions.setWalls('auto')}>Cutaway</button>
+        <button type="button" id="walls-down" aria-pressed={walls === 'down'} title="Every wall cut low" onClick={() => actions.setWalls('down')}>Down</button>
       </span>
       <span className="sep" />
       <button type="button" id="doors-btn" onClick={() => engine?.toggleAllDoors()}>{anyDoorClosed ? 'Open all doors' : 'Close all doors'}</button>

@@ -19,7 +19,7 @@ Vitest 4+ need, so the toolchain is pinned to Vite 6 and Vitest 3. After a Node 
 bump both in package.json.
 
 Useful URL options: `?plan=<id>`, `?view=overview|plan|walk`, `?light=morning|midday|sunset|night`,
-`?room=<room id>`, `?hq=0|1`, `?walls=cut|full`, `?tray=0|1`, and `?fresh=1` (ignore and do
+`?room=<room id>`, `?hq=0|1`, `?walls=up|auto|down`, `?tray=0|1`, and `?fresh=1` (ignore and do
 not write anything saved on this device; used by tests).
 
 ## How it is put together

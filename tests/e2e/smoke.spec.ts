@@ -236,6 +236,48 @@ test('wall art snaps to the nearest wall and faces the room', async ({ page }) =
   expect(problems).toEqual([]);
 });
 
+test('walls stand up, cut low, or follow the camera', async ({ page }) => {
+  const problems = await open(page, 'fresh=1&view=overview&tray=0');
+  /** One letter per outside wall: U at full height, d cut low. */
+  const outside = (): Promise<string> => page.evaluate(() =>
+    (window as any).__planner.debug.apt.walls.filter((w: any) => w.ext && w.out).map((w: any) => (w.up ? 'U' : 'd')).join(''));
+  const inside = (): Promise<boolean[]> => page.evaluate(() =>
+    (window as any).__planner.debug.apt.walls.filter((w: any) => !w.ext).map((w: any) => w.up));
+
+  await expect(page.locator('#walls-auto')).toHaveAttribute('aria-pressed', 'true');
+  const fromSouthEast = await outside();
+  expect(fromSouthEast).toContain('U');
+  expect(fromSouthEast).toContain('d');
+  expect((await inside()).every((up) => !up)).toBe(true);
+
+  // look from the opposite corner: the walls that were up come down and the others rise
+  await page.evaluate(() => {
+    const p = (window as any).__planner;
+    const cam = p.debug.cameras.persp;
+    const apt = p.debug.apt;
+    const xs = apt.walls.map((w: any) => w.mid[0]), ys = apt.walls.map((w: any) => w.mid[1]);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    cam.position.set(2 * cx - cam.position.x, cam.position.y, 2 * cy - cam.position.z);
+  });
+  await expect.poll(outside).not.toBe(fromSouthEast);
+  const fromNorthWest = await outside();
+  const flipped = [...fromSouthEast].filter((c, i) => c !== fromNorthWest[i]).length;
+  expect(flipped).toBeGreaterThan(fromSouthEast.length / 2);
+
+  await page.locator('#walls-up').click();
+  await expect.poll(outside).toMatch(/^U+$/);
+  expect((await inside()).every((up) => up)).toBe(true);
+  await page.locator('#walls-down').click();
+  await expect.poll(outside).toMatch(/^d+$/);
+
+  // walking and the floor plan always show full walls
+  await page.locator('#mode-walk').click();
+  await expect.poll(outside).toMatch(/^U+$/);
+  await page.locator('#mode-overview').click();
+  await expect.poll(outside).toMatch(/^d+$/);
+  expect(problems).toEqual([]);
+});
+
 test('doors, measuring and views respond', async ({ page }) => {
   const problems = await open(page, 'fresh=1&view=overview&tray=0');
   await expect(page.locator('#doors-btn')).toHaveText('Open all doors');

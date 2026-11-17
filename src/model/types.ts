@@ -3,6 +3,8 @@
 export type Pt = [number, number];
 export type Facing = 'n' | 's' | 'e' | 'w';
 export type Mode = 'overview' | 'plan' | 'walk';
+/** How walls show in the 3D view: full height, cut low where they block the camera, or all cut low. */
+export type WallMode = 'up' | 'auto' | 'down';
 export type Light = 'morning' | 'midday' | 'sunset' | 'night';
 
 export interface Opening {

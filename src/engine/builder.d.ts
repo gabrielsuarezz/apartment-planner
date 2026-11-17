@@ -15,17 +15,35 @@ export interface Door {
   apply(v: number): void;
 }
 
+/** One wall, built at full height and cut low. Only one of the two groups is visible. */
+export interface WallPart {
+  full: T.Group;
+  cut: T.Group;
+  /** midpoint in plan feet */
+  mid: [number, number];
+  /** unit normal in plan coordinates */
+  n: [number, number];
+  ext: boolean;
+  /** +1 when `n` points outdoors, -1 when it points indoors, 0 when the wall has no outward side */
+  out: 1 | -1 | 0;
+  /** shown at full height */
+  up: boolean;
+}
+
 export interface Apartment {
   root: T.Group;
   ceiling: T.Group;
+  /** built-in counters, appliances and bath fixtures */
+  fixtures: T.Group;
   doors: Door[];
   clickables: T.Object3D[];
   colliders: Collider[];
   /** ceiling light positions as [x, y] in plan feet */
   lights: [number, number][];
-  /** wall height this was built at; set by the engine */
-  wallH?: number;
+  walls: WallPart[];
+  /** Shows each wall at full height or cut low, as `up(wall)` decides. True if anything changed. */
+  setWalls(up: (w: WallPart) => boolean): boolean;
 }
 
-export function buildApartment(plan: Plan, M: Materials, opts: { wallHeight: number }): Apartment;
+export function buildApartment(plan: Plan, M: Materials, opts?: { cutHeight?: number }): Apartment;
 export function buildSurroundings(plan: Plan, M: Materials): T.Group;

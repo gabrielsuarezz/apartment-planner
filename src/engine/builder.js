@@ -1,6 +1,7 @@
 /* Builds a Three.js group from a floor plan description (see floorplans/*.js).
    Plan feet map to world units 1:1: plan x -> world x, plan y -> world z, height -> world y. */
 import * as T from 'three';
+import { insidePolygon } from '../model/geometry';
 import { openingSpan, resolveSite } from '../model/plan';
 
   const FACING = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
@@ -62,9 +63,9 @@ import { openingSpan, resolveSite } from '../model/plan';
     return boxRect(parent, x - depth / 2, ay, x + depth / 2, by, z0, z1, mat, false);
   }
 
-  export function buildApartment(plan, M, opts) {
-    const H = Math.min(opts.wallHeight || plan.ceiling, plan.ceiling);
+  export function buildApartment(plan, M, opts = {}) {
     const fullH = plan.ceiling;
+    const cutH = Math.min(opts.cutHeight || 4, fullH);
     const DH = plan.doorHeight || 6.67;
     const root = new T.Group();
     const colliders = [];
@@ -72,6 +73,12 @@ import { openingSpan, resolveSite } from '../model/plan';
     const clickables = [];
     const ceiling = new T.Group();
     const capMats = (side) => [side, side, M.cap, side, side, side];
+    // Every wall is built twice, at full height and cut low, so the view can show either (or a
+    // mix) without rebuilding. H, target and first describe the pass in progress: the height
+    // limit, the group being filled, and whether colliders and doors still need creating.
+    let H = fullH, target = root, first = true;
+    const walls = [];
+    const doorByKey = {};
 
     /* ---------- walls ---------- */
     plan.walls.forEach((w, wi) => {
@@ -93,7 +100,7 @@ import { openingSpan, resolveSite } from '../model/plan';
         const c = at((s0 + s1) / 2, off);
         m.position.set(c[0], (z0 + z1) / 2, c[1]);
         m.rotation.y = rotY;
-        root.add(m);
+        target.add(m);
         return m;
       }
 
@@ -101,6 +108,7 @@ import { openingSpan, resolveSite } from '../model/plan';
         if (s1 - s0 <= 0.01) return;
         piece(s0, s1, 0, fullH, t, wallMat);
         if (!w.balcony) piece(s0, s1, 0, 0.32, t + 0.06, M.trim, 0, false);
+        if (!first) return;
         const p0 = at(Math.max(s0, 0)), p1 = at(Math.min(s1, len));
         colliders.push({ kind: 'seg', ax: p0[0], ay: p0[1], bx: p1[0], by: p1[1], r: t / 2 });
       }
@@ -117,6 +125,7 @@ import { openingSpan, resolveSite } from '../model/plan';
         return Object.assign({}, o, { s0, s1 });
       }).sort((p, q) => p.s0 - q.s0);
 
+      const run = () => {
       let cur = -t / 2;
       ops.forEach((o, oi) => {
         solid(cur, o.s0);
@@ -134,8 +143,10 @@ import { openingSpan, resolveSite } from '../model/plan';
             piece(a, b, o.sill + 0.06, o.head, 0.16, M.frame, 0, false));
           piece(o.s0, o.s1, o.head - 0.12, o.head, 0.16, M.frame, 0, false);
           piece(o.s0, o.s1, (o.sill + o.head) / 2 - 0.04, (o.sill + o.head) / 2 + 0.04, 0.16, M.frame, 0, false);
-          const p0 = at(o.s0), p1 = at(o.s1);
-          colliders.push({ kind: 'seg', ax: p0[0], ay: p0[1], bx: p1[0], by: p1[1], r: t / 2 });
+          if (first) {
+            const p0 = at(o.s0), p1 = at(o.s1);
+            colliders.push({ kind: 'seg', ax: p0[0], ay: p0[1], bx: p1[0], by: p1[1], r: t / 2 });
+          }
           return;
         }
 
@@ -167,21 +178,27 @@ import { openingSpan, resolveSite } from '../model/plan';
           }
           panel(fixed, o.s0, mid + 0.08, 0.07);
           const mp = panel(moving, mid - 0.08, o.s1, -0.07);
-          root.add(fixed, moving);
+          target.add(fixed, moving);
           piece(o.s0, o.s1, 0, 0.06, t, M.darkSteel, 0, false);
           casing(o.s0, o.s1, head);
           const closed = mp.position.clone();
           const shift = at(-(o.s1 - mid - 0.1), 0);
           const open = new T.Vector3(closed.x + (shift[0] - ax), 0, closed.z + (shift[1] - ay));
-          const pa = at(o.s0), pm = at(mid), pb = at(o.s1);
-          colliders.push({ kind: 'seg', ax: pa[0], ay: pa[1], bx: pm[0], by: pm[1], r: 0.1 });
-          const door = {
-            key, kind: 'slider', label: o.label || 'Sliding door', open: false, t: 0,
-            collider: { kind: 'seg', ax: pm[0], ay: pm[1], bx: pb[0], by: pb[1], r: 0.1 },
-            apply(v) { mp.position.lerpVectors(closed, open, v); }
-          };
+          if (first) {
+            const pa = at(o.s0), pm = at(mid), pb = at(o.s1);
+            colliders.push({ kind: 'seg', ax: pa[0], ay: pa[1], bx: pm[0], by: pm[1], r: 0.1 });
+            const panels = [];
+            const made = {
+              key, kind: 'slider', label: o.label || 'Sliding door', open: false, t: 0, panels,
+              collider: { kind: 'seg', ax: pm[0], ay: pm[1], bx: pb[0], by: pb[1], r: 0.1 },
+              apply(v) { panels.forEach((p) => p.mp.position.lerpVectors(p.closed, p.open, v)); }
+            };
+            doorByKey[key] = made;
+            doors.push(made);
+          }
+          const door = doorByKey[key];
+          door.panels.push({ mp, closed, open });
           mp.traverse((m) => { if (m.isMesh) { m.userData.door = door; clickables.push(m); } });
-          doors.push(door);
           return;
         }
 
@@ -212,21 +229,45 @@ import { openingSpan, resolveSite } from '../model/plan';
                 pivot.add(k);
               });
             }
-            root.add(pivot);
+            target.add(pivot);
             pivots.push({ pivot, th0, th1, leaf });
           });
-          const pa = at(o.s0), pb = at(o.s1);
-          const door = {
-            key, kind: 'door', label: o.label || 'Door', open: o.id !== 'entry', t: o.id === 'entry' ? 0 : 1,
-            collider: { kind: 'seg', ax: pa[0], ay: pa[1], bx: pb[0], by: pb[1], r: 0.12 },
-            apply(v) { pivots.forEach((p) => (p.pivot.rotation.y = p.th0 + (p.th1 - p.th0) * v)); }
-          };
-          pivots.forEach((p) => { p.leaf.userData.door = door; clickables.push(p.leaf); });
-          doors.push(door);
+          if (first) {
+            const pa = at(o.s0), pb = at(o.s1);
+            const all = [];
+            const made = {
+              key, kind: 'door', label: o.label || 'Door', open: o.id !== 'entry', t: o.id === 'entry' ? 0 : 1, pivots: all,
+              collider: { kind: 'seg', ax: pa[0], ay: pa[1], bx: pb[0], by: pb[1], r: 0.12 },
+              apply(v) { all.forEach((p) => (p.pivot.rotation.y = p.th0 + (p.th1 - p.th0) * v)); }
+            };
+            doorByKey[key] = made;
+            doors.push(made);
+          }
+          const door = doorByKey[key];
+          pivots.forEach((p) => { door.pivots.push(p); p.leaf.userData.door = door; clickables.push(p.leaf); });
         }
       });
       solid(cur, len + t / 2);
+      };
+
+      // The outward side of an exterior wall is the one that is not over the floor. A wall with
+      // indoors on both sides, or on neither (a balcony screen), has no outward side.
+      const mid = at(len / 2);
+      const indoors = (side) => {
+        const p = at(len / 2, side * (t / 2 + 0.6));
+        return insidePolygon(plan.outline, p[0], p[1]);
+      };
+      const front = indoors(1), back = indoors(-1);
+      const entry = { full: new T.Group(), cut: new T.Group(), mid, n: [nx, ny], ext: !!w.ext, out: front === back ? 0 : front ? -1 : 1, up: true };
+      H = fullH; target = entry.full; first = true;
+      run();
+      H = cutH; target = entry.cut; first = false;
+      run();
+      entry.cut.visible = false;
+      root.add(entry.full, entry.cut);
+      walls.push(entry);
     });
+    H = fullH; target = root; first = true;
 
     /* ---------- floors, slab, ceiling ---------- */
     const outlineShape = shapeFrom(plan.outline, true);
@@ -507,7 +548,21 @@ import { openingSpan, resolveSite } from '../model/plan';
       colliders.push({ kind: 'seg', ax: rl.a[0], ay: rl.a[1], bx: rl.b[0], by: rl.b[1], r: 0.1 });
     });
 
-    return { root, ceiling, doors, clickables, colliders, lights };
+    return {
+      root, ceiling, doors, clickables, colliders, lights, walls, fixtures: fx,
+      // Shows each wall at full height or cut low, as `up(wall)` decides. True if anything changed.
+      setWalls(up) {
+        let changed = false;
+        walls.forEach((w) => {
+          const want = !!up(w);
+          if (w.up !== want || w.full.visible !== want) changed = true;
+          w.up = want;
+          w.full.visible = want;
+          w.cut.visible = !want;
+        });
+        return changed;
+      }
+    };
   }
 
   /* ---------- surroundings: lawn, breezeway, palms ---------- */

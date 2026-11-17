@@ -6,7 +6,7 @@ import { BUILTIN_ITEMS, BUILTIN_PLANS, STARTING_LAYOUTS } from '../data';
 import type { Catalog } from '../model/catalog';
 import { mergeCatalog, ownItemId, specFor } from '../model/catalog';
 import { cloneEntries, elevated, newLayout, rotated, seedEntries } from '../model/layout';
-import type { CatalogItem, Entry, ItemOverride, Layout, Light, Mode, Plan, Status } from '../model/types';
+import type { CatalogItem, Entry, ItemOverride, Layout, Light, Mode, Plan, Status, WallMode } from '../model/types';
 import { uid } from '../model/units';
 import { loadLibrary, saveLibrary } from './library';
 import { fresh, prefs, urlOption } from './prefs';
@@ -28,7 +28,7 @@ export interface AppState {
   mode: Mode;
   light: Light;
   hq: boolean;
-  cutaway: boolean;
+  walls: WallMode;
   trayOpen: boolean;
   trayGroup: string;
   measureOn: boolean;
@@ -51,6 +51,7 @@ export interface AppState {
 const HISTORY_LIMIT = 100;
 const MODES: Mode[] = ['overview', 'plan', 'walk'];
 const LIGHTS: Light[] = ['morning', 'midday', 'sunset', 'night'];
+const WALL_MODES: WallMode[] = ['up', 'auto', 'down'];
 
 const byId = <T extends { id: string }>(list: T[]): Record<string, T> => Object.fromEntries(list.map((x) => [x.id, x]));
 
@@ -66,7 +67,8 @@ function initialState(): AppState {
     const v = urlOption(name);
     return v == null ? fallback : v === '1';
   };
-  const walls = urlOption('walls');
+  const wallsOption = ({ cut: 'down', down: 'down', full: 'up', up: 'up', auto: 'auto' } as Record<string, WallMode>)[urlOption('walls') || ''];
+  const wallsSaved = prefs.get<WallMode>('walls', 'auto');
   return {
     ready: false,
     plans,
@@ -80,7 +82,7 @@ function initialState(): AppState {
     mode: view && MODES.includes(view) ? view : prefs.get<Mode>('mode', 'overview'),
     light: light && LIGHTS.includes(light) ? light : prefs.get<Light>('light', 'sunset'),
     hq: flag('hq', prefs.get('hq', !coarse && wide)),
-    cutaway: walls ? walls === 'cut' : prefs.get('cutaway', true),
+    walls: wallsOption || (WALL_MODES.includes(wallsSaved) ? wallsSaved : 'auto'),
     trayOpen: flag('tray', prefs.get('tray', typeof innerWidth === 'undefined' || innerWidth > 720)),
     trayGroup: prefs.get('trayGroup', 'ours'),
     editor: null,
@@ -436,9 +438,9 @@ export const actions = {
     set({ hq });
     prefs.set('hq', hq);
   },
-  setCutaway(cutaway: boolean): void {
-    set({ cutaway });
-    prefs.set('cutaway', cutaway);
+  setWalls(walls: WallMode): void {
+    set({ walls });
+    prefs.set('walls', walls);
   },
   setTrayOpen(trayOpen: boolean): void {
     set({ trayOpen, ...(trayOpen ? {} : { placing: null, placingSticky: false }) });
