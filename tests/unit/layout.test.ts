@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Catalog } from '../../src/model/catalog';
-import { clearances, elevated, footprint, furnitureColliders, obstacles, rotated, seedEntries, snapFlush, snapToGrid } from '../../src/model/layout';
+import { alignTo, clearances, elevated, footprint, furnitureColliders, obstacles, rotated, seedEntries, snapFlush, snapToGrid, snapToWall } from '../../src/model/layout';
 import type { Collider } from '../../src/model/layout';
 import type { Entry } from '../../src/model/types';
 import { fmt, fmtShort, inches } from '../../src/model/units';
@@ -39,16 +39,34 @@ describe('obstacles', () => {
   ];
   const entries = [at('table', 10, 10), at('stool', 3, 3), at('tv', 10, 0.4)];
 
-  it('turns straight walls into boxes, keeps fixtures, and skips angled walls', () => {
+  it('turns straight walls into boxes, keeps fixtures, and gives angled walls their true shape', () => {
     const list = obstacles(entries[0], [entries[0]], catalog, walls);
-    expect(list).toHaveLength(2);
+    expect(list).toHaveLength(3);
     expect(list[0]).toMatchObject({ x0: -0.25, x1: 20.25, y0: -0.25, y1: 0.25, wall: true });
-    expect(list[1]).toMatchObject({ x0: 15, y0: 5 });
+    expect(list[1]).toMatchObject({ angled: true, wall: true });
+    expect(list[1].obb!.hd).toBeCloseTo(0.2);
+    expect(list[2]).toMatchObject({ x0: 15, y0: 5 });
   });
   it('lets floor pieces bump into each other but not into wall-mounted ones', () => {
     const list = obstacles(entries[0], entries, catalog, []);
     expect(list).toHaveLength(1);
     expect(list[0].x0).toBeCloseTo(2.5);
+    expect(list[0].obb).toMatchObject({ cx: 3, cy: 3, rot: 0 });
+  });
+  it('judges overlap by the true rotated shape, not the bounding box', () => {
+    // a stool sits in an empty corner of a diagonal table's bounding box
+    const table = at('table', 10, 10, 45);
+    const stool = at('stool', 12, 12);
+    const obs = obstacles(stool, [table, stool], catalog, []);
+    expect(obs[0].x1).toBeGreaterThan(11.5);
+    expect(obs[0].y1).toBeGreaterThan(11.5);
+    expect(clearances(stool, catalog, obs).c.overlap).toBe(false);
+    expect(clearances(at('stool', 10.8, 9.4), catalog, obs).c.overlap).toBe(true);
+  });
+  it('notices a piece pushed into an angled wall', () => {
+    const angled: Collider[] = [{ kind: 'seg', ax: 0, ay: 0, bx: 6, by: 6, r: 0.2 }];
+    expect(clearances(at('stool', 3, 3), catalog, obstacles(at('stool', 3, 3), [], catalog, angled)).c.overlap).toBe(true);
+    expect(clearances(at('stool', 5, 1.5), catalog, obstacles(at('stool', 5, 1.5), [], catalog, angled)).c.overlap).toBe(false);
   });
   it('lets wall-mounted pieces ignore furniture', () => {
     expect(obstacles(entries[2], entries, catalog, [])).toHaveLength(0);
@@ -77,6 +95,67 @@ describe('clearances and snapping', () => {
   it('snaps to whole inches', () => {
     expect(snapToGrid(1.04)).toBeCloseTo(1 + 1 / 12 - 1 / 12 + 0.0, 5);
     expect(snapToGrid(1.05) * 12).toBeCloseTo(13);
+  });
+});
+
+describe('hanging on walls', () => {
+  const room: Collider[] = [
+    { kind: 'seg', ax: 0, ay: 0, bx: 20, by: 0, r: 0.25 },
+    { kind: 'seg', ax: 20, ay: 0, bx: 20, by: 10, r: 0.2 },
+    { kind: 'box', x0: 5, y0: 5, x1: 6, y1: 6 }
+  ];
+  it('puts a piece on the nearest wall face, turned to face the room', () => {
+    const hit = snapToWall(8, 1.5, 0.2, 1.5, room)!;
+    expect(hit.x).toBeCloseTo(8);
+    expect(hit.y).toBeCloseTo(0.25 + 0.1 + 0.01);
+    expect(hit.rot).toBeCloseTo(0);
+  });
+  it('faces west on an east wall', () => {
+    const hit = snapToWall(18.5, 6, 0.2, 1.5, room)!;
+    expect(hit.x).toBeCloseTo(20 - 0.2 - 0.1 - 0.01);
+    expect(hit.y).toBeCloseTo(6);
+    expect(hit.rot).toBeCloseTo(-90);
+  });
+  it('uses the outside face when the pointer is outside', () => {
+    const hit = snapToWall(8, -1, 0.2, 1.5, room)!;
+    expect(hit.y).toBeCloseTo(-0.36);
+    expect(Math.abs(hit.rot)).toBeCloseTo(180);
+  });
+  it('keeps the whole piece on the wall near its end', () => {
+    expect(snapToWall(0.4, 1, 0.2, 1.5, room)!.x).toBeCloseTo(1.5);
+    expect(snapToWall(19.9, 1, 0.2, 1.5, room.slice(0, 1))!.x).toBeCloseTo(18.5);
+  });
+  it('centers a piece wider than the wall on the pointer', () => {
+    const short: Collider[] = [{ kind: 'seg', ax: 0, ay: 0, bx: 4, by: 0, r: 0.2 }];
+    expect(snapToWall(1, 1, 0.3, 4, short)!.x).toBeCloseTo(1);
+  });
+  it('gives up when no wall is within reach', () => {
+    expect(snapToWall(10, 9, 0.2, 1.5, room)).toBeNull();
+    expect(snapToWall(10, 3, 0.2, 1.5, room, 2)).toBeNull();
+  });
+});
+
+describe('lining up with neighbors', () => {
+  const b = (x0: number, y0: number, x1: number, y1: number) => ({ x0, y0, x1, y1 });
+  it('snaps an edge to a neighbor edge and says where the guide goes', () => {
+    const r = alignTo(b(10.1, 5, 12.1, 6), [b(10, 8, 13, 9)]);
+    expect(r.dx).toBeCloseTo(-0.1);
+    expect(r.dy).toBe(0);
+    expect(r.guides).toEqual([{ axis: 'x', at: 10, from: 5, to: 9 }]);
+  });
+  it('snaps centers together', () => {
+    const r = alignTo(b(10.95, 5, 12.95, 6), [b(10, 8, 14, 9)]);
+    expect(r.dx).toBeCloseTo(0.05);
+  });
+  it('can line up on both axes at once', () => {
+    const r = alignTo(b(10.1, 5.05, 12.1, 6.05), [b(10, 8, 13, 9), b(20, 5, 22, 7)]);
+    expect(r.dx).toBeCloseTo(-0.1);
+    expect(r.dy).toBeCloseTo(-0.05);
+    expect(r.guides.map((g) => g.axis).sort()).toEqual(['x', 'y']);
+  });
+  it('ignores neighbors outside the tolerance or far away', () => {
+    expect(alignTo(b(10.3, 5, 12, 6), [b(10, 8, 13, 9)]).guides).toHaveLength(0);
+    expect(alignTo(b(10.1, 5, 12.1, 6), [b(10, 40, 13, 41)]).dx).toBe(0);
   });
 });
 

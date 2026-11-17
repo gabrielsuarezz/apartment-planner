@@ -3,9 +3,9 @@
 import * as T from 'three';
 import { FURNITURE } from './furniture.js';
 import { actions, currentEntries, getState, selectedEntry, store } from '../store';
-import { buildKey, specFor } from '../model/catalog';
-import { clearances, footprint, furnitureColliders, obstacles, SNAP, snapFlush, snapToGrid } from '../model/layout';
-import type { Collider } from '../model/layout';
+import { buildKey, placementOf, specFor } from '../model/catalog';
+import { alignTo, clearances, footprint, furnitureColliders, obstacles, SNAP, snapFlush, snapToGrid, snapToWall } from '../model/layout';
+import type { Collider, Guide } from '../model/layout';
 import type { Entry, Mode } from '../model/types';
 import { fmt, uid } from '../model/units';
 
@@ -39,6 +39,8 @@ export function createPlacement(host: PlacementHost) {
   const lineMat = new T.MeshBasicMaterial({ color: accent, depthTest: false, transparent: true, opacity: 0.95 });
   const outlineMat = new T.LineBasicMaterial({ color: accent, depthTest: false, transparent: true });
   const fillMat = new T.MeshBasicMaterial({ color: accent, depthTest: false, transparent: true, opacity: 0.08 });
+  const alignMat = new T.MeshBasicMaterial({ color: warn, depthTest: false, transparent: true, opacity: 0.9 });
+  let aligned: Guide[] = [];
   const sel = new T.Group();
   sel.visible = false;
   host.scene.add(sel);
@@ -177,6 +179,14 @@ export function createPlacement(host: PlacementHost) {
       labels[i].el.hidden = false;
       labels[i].at.set((x0 + x1) / 2, 0.15, (z0 + z1) / 2);
     });
+    // lines showing what the piece has lined up with while it is being moved
+    aligned.forEach((gd) => {
+      const len = gd.to - gd.from;
+      const m = new T.Mesh(new T.BoxGeometry(gd.axis === 'x' ? 0.04 : len, 0.02, gd.axis === 'x' ? len : 0.04), alignMat);
+      m.position.set(gd.axis === 'x' ? gd.at : (gd.from + gd.to) / 2, 0.16, gd.axis === 'x' ? (gd.from + gd.to) / 2 : gd.at);
+      m.renderOrder = 999;
+      guides.add(m);
+    });
     actions.setOverlap(c.overlap);
     if (s.placing) tintGhost(c.overlap);
     host.invalidate();
@@ -187,12 +197,34 @@ export function createPlacement(host: PlacementHost) {
     else if (s.selected !== prev.selected || s.mode !== prev.mode) drawSelection();
   });
 
-  /* ---------- placing a new piece from the catalog ---------- */
-  function snapped(entry: Entry, ev: PointerLike): { x: number; y: number } {
+  /* ---------- snapping ---------- */
+  // Where a piece being moved ends up. Wall pieces jump to the nearest wall and face the room;
+  // the rest line up with their neighbors, and floor pieces then pull flush to anything
+  // within three inches. Holding Alt turns all of it off.
+  function snapped(entry: Entry, ev: PointerLike): { x: number; y: number; rot?: number } {
+    aligned = [];
     if (ev.altKey) return { x: entry.x, y: entry.y };
     const s = getState();
-    return snapFlush(entry, s.items, obstacles(entry, currentEntries(s), s.items, host.wallColliders()));
+    const spec = specFor(entry, s.items);
+    const where = placementOf(spec);
+    if (where === 'wall') {
+      return snapToWall(entry.x, entry.y, spec.d / 12, spec.w / 24, host.wallColliders()) || { x: entry.x, y: entry.y };
+    }
+    const all = currentEntries(s);
+    const neighbors = all.filter((e) => e.uid !== entry.uid && placementOf(specFor(e, s.items)) !== 'wall');
+    const a = alignTo(footprint(entry, s.items), neighbors.map((e) => footprint(e, s.items)));
+    const moved = { ...entry, x: entry.x + a.dx, y: entry.y + a.dy };
+    if (where !== 'floor') {
+      aligned = a.guides;
+      return { x: moved.x, y: moved.y };
+    }
+    const flush = snapFlush(moved, s.items, obstacles(moved, all, s.items, host.wallColliders()));
+    // a flush snap wins over alignment on the axis it moved
+    aligned = a.guides.filter((g) => Math.abs(g.axis === 'x' ? flush.x - moved.x : flush.y - moved.y) < 1e-6);
+    return flush;
   }
+
+  /* ---------- placing a new piece from the catalog ---------- */
 
   function beginPlacing(itemId: string, sticky: boolean): void {
     const s = getState();
@@ -211,10 +243,11 @@ export function createPlacement(host: PlacementHost) {
     if (!pt) return;
     const moved = { ...p, x: snapToGrid(pt.x), y: snapToGrid(pt.z) };
     const at = snapped(moved, ev);
-    actions.movePlacing(at.x, at.y);
+    actions.movePlacing(at.x, at.y, at.rot);
   }
 
   function commitPlacing(): boolean {
+    aligned = [];
     const e = actions.commitPlacing();
     if (!e) return false;
     pops.set(e.uid, performance.now());
@@ -293,13 +326,15 @@ export function createPlacement(host: PlacementHost) {
       if (!p || !entry) return true;
       const moved = { ...entry, x: snapToGrid(p.x - drag.ox), y: snapToGrid(p.z - drag.oy) };
       const at = snapped(moved, e);
-      actions.moveEntry(drag.id, at.x, at.y);
+      actions.moveEntry(drag.id, at.x, at.y, at.rot);
       return true;
     },
     pointerUp(): boolean {
       if (!drag) return false;
       drag = null;
+      aligned = [];
       actions.endGesture();
+      drawSelection();
       return true;
     },
     deselect(): void {

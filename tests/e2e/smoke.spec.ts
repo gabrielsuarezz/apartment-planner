@@ -205,6 +205,37 @@ test('recolor and resize a stand-in from its card', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('wall art snaps to the nearest wall and faces the room', async ({ page }) => {
+  const problems = await open(page, 'fresh=1&view=plan&tray=1');
+  await page.locator('#catalog-search').fill('wall art, 18');
+  await page.locator('.ct-item[data-item="basic-art-small"]').click();
+  await expect.poll(() => state(page, 'placing')).not.toBeNull();
+
+  // just inside the living room's east wall (centerline x = 27, face at 26.81)
+  const nearEast = await screenPoint(page, 26.2, 11.5);
+  await page.mouse.move(nearEast.x, nearEast.y);
+  await page.mouse.click(nearEast.x, nearEast.y);
+  let art = (await entries(page)).find((e) => e.item === 'basic-art-small')!;
+  expect(art.rot).toBeCloseTo(-90, 1);
+  expect(art.x).toBeGreaterThan(26.7);
+  expect(art.x).toBeLessThan(26.81);
+  await expect(page.locator('#item-card .ic-warn')).toHaveCount(0);
+
+  // drag it toward the slider wall on the north side of the room (face at y = 8.335)
+  const from = await screenPoint(page, art.x, art.y, 4.75);
+  const to = await screenPoint(page, 25.2, 9.0);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 5 });
+  await page.mouse.move(to.x, to.y, { steps: 5 });
+  await page.mouse.up();
+  art = (await entries(page)).find((e) => e.item === 'basic-art-small')!;
+  expect(art.rot).toBeCloseTo(0, 1);
+  expect(art.y).toBeGreaterThan(8.33);
+  expect(art.y).toBeLessThan(8.5);
+  expect(problems).toEqual([]);
+});
+
 test('doors, measuring and views respond', async ({ page }) => {
   const problems = await open(page, 'fresh=1&view=overview&tray=0');
   await expect(page.locator('#doors-btn')).toHaveText('Open all doors');

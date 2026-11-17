@@ -191,8 +191,9 @@ export const actions = {
     if (getState().selected !== id) set({ selected: id });
   },
 
-  moveEntry(id: string, x: number, y: number): void {
-    commit(currentEntries().map((e) => (e.uid === id ? { ...e, x, y } : e)), { history: false });
+  /** One step of a drag. A wall piece also turns to face out from the wall it snapped to. */
+  moveEntry(id: string, x: number, y: number, rot?: number): void {
+    commit(currentEntries().map((e) => (e.uid === id ? { ...e, x, y, rot: rot ?? e.rot } : e)), { history: false });
   },
 
   addEntry(entry: Entry, announce = true): Entry {
@@ -359,9 +360,9 @@ export const actions = {
   setPlacing(entry: Entry | null, sticky = false): void {
     set({ placing: entry, placingSticky: !!entry && sticky, selected: entry ? null : getState().selected });
   },
-  movePlacing(x: number, y: number): void {
+  movePlacing(x: number, y: number, rot?: number): void {
     const p = getState().placing;
-    if (p) set({ placing: { ...p, x, y } });
+    if (p) set({ placing: { ...p, x, y, rot: rot ?? p.rot } });
   },
   /** Turns the see-through piece into a real one. Returns it, or null if nothing was being placed. */
   commitPlacing(): Entry | null {
