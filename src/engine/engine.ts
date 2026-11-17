@@ -49,8 +49,8 @@ export function createEngine(els: EngineEls) {
   renderer.shadowMap.autoUpdate = false;
   let shadowDirty = true;
   const invalidate = () => { shadowDirty = true; };
-  renderer.outputEncoding = T.sRGBEncoding;
-  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.outputColorSpace = T.SRGBColorSpace;
+  renderer.toneMapping = T.NeutralToneMapping;
   renderer.toneMappingExposure = 1.05;
   stage.appendChild(renderer.domElement);
   const canvas = renderer.domElement;
@@ -78,7 +78,9 @@ export function createEngine(els: EngineEls) {
   scene.add(fill);
   const pointLights: T.PointLight[] = [];
   for (let i = 0; i < 3; i++) {
-    const l = new T.PointLight(0xffeedd, 0.38, 20, 2);
+    // Linear falloff (decay 1) spreads a ceiling light across a room the way the eye expects
+    // from a fixture with a diffuser; true inverse-square leaves the far walls too dark.
+    const l = new T.PointLight(0xffeedd, 0.38, 20, 1);
     l.visible = false;
     scene.add(l);
     pointLights.push(l);
@@ -822,6 +824,8 @@ export function createEngine(els: EngineEls) {
   if (startRoom) focusRoom(startRoom);
 
   return {
+    /** Handles for tuning and tests; nothing in the app depends on this. */
+    debug: { scene, renderer, visuals, sun, hemi, fill, pointLights, cameras: { persp, ortho, walkCam }, get apt() { return apt; } },
     focusRoom,
     resetView(): void {
       if (mode === 'overview') homeOverview();

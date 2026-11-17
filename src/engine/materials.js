@@ -2,8 +2,6 @@
    floors and counters read at true scale when UVs are in plan feet. */
 import * as T from 'three';
 
-T.ColorManagement.legacyMode = false;
-
   function rng(seed) {
     let a = seed >>> 0;
     return function () {
@@ -20,7 +18,7 @@ T.ColorManagement.legacyMode = false;
     draw(c.getContext('2d'), size);
     const tex = new T.CanvasTexture(c);
     tex.wrapS = tex.wrapT = T.RepeatWrapping;
-    tex.encoding = T.sRGBEncoding;
+    tex.colorSpace = T.SRGBColorSpace;
     tex.anisotropy = 8;
     tex.repeat.set(1 / tileFeet, 1 / tileFeet);
     return tex;

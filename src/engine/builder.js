@@ -526,7 +526,7 @@ import { openingSpan, resolveSite } from '../model/plan';
       c.width = w; c.height = h;
       draw(c.getContext('2d'), w, h);
       const t = own(new T.CanvasTexture(c));
-      t.encoding = T.sRGBEncoding;
+      t.colorSpace = T.SRGBColorSpace;
       t.wrapS = t.wrapT = T.RepeatWrapping;
       t.repeat.set(rx, ry);
       t.anisotropy = 8;

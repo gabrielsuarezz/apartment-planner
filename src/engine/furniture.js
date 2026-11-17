@@ -8,7 +8,7 @@ import * as T from 'three';
     c.width = w; c.height = h;
     draw(c.getContext('2d'), w, h);
     const t = new T.CanvasTexture(c);
-    t.encoding = T.sRGBEncoding;
+    t.colorSpace = T.SRGBColorSpace;
     t.wrapS = t.wrapT = T.RepeatWrapping;
     t.anisotropy = 8;
     return t;

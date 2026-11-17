@@ -32,6 +32,12 @@ export interface Visuals {
   applyPreset(name: Light): void;
   setQuality(v: boolean): void;
   readonly preset: Light;
+  /** Conversion factors and caps, exposed for tuning. */
+  tune: Record<string, number>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  presets: Record<Light, Record<string, any>>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly passes: Record<string, any>;
 }
 
 export function initVisuals(o: VisualsOptions): Visuals;

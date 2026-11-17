@@ -17,14 +17,16 @@ export function renderThumbnails(items: CatalogItem[], catalog: Catalog, done: (
   }
   r.setPixelRatio(1);
   r.setSize(W, H);
-  r.outputEncoding = T.sRGBEncoding;
-  r.toneMapping = T.ACESFilmicToneMapping;
-  r.toneMappingExposure = 1.1;
+  r.outputColorSpace = T.SRGBColorSpace;
+  r.toneMapping = T.NeutralToneMapping;
+  r.toneMappingExposure = 1.0;
   const scene = new T.Scene();
   const pm = new T.PMREMGenerator(r);
   scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.add(new T.HemisphereLight(0xffffff, 0xb9b2a6, 0.45));
-  const key = new T.DirectionalLight(0xfff4e6, 0.9);
+  // Furniture materials are tuned for a dimmer environment than the default.
+  scene.environmentIntensity = 0.45;
+  scene.add(new T.HemisphereLight(0xffffff, 0xb9b2a6, 0.45 * Math.PI));
+  const key = new T.DirectionalLight(0xfff4e6, 0.9 * Math.PI);
   key.position.set(3, 6, 5);
   scene.add(key);
   const cam = new T.PerspectiveCamera(28, W / H, 0.05, 200);

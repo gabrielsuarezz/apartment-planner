@@ -96,7 +96,10 @@ async function capture() {
   async function shot(view, light, withUi) {
     const ctx = await browser.newContext({ viewport: SIZE, deviceScaleFactor: 1 });
     const page = await ctx.newPage();
-    page.on('console', (m) => { if (m.type() === 'error') problems.push(`[${view}/${light}] ${m.text()}`); });
+    page.on('console', (m) => {
+      if (m.type() === 'error') problems.push(`[${view}/${light}] ${m.text()}`);
+      else if (m.type() === 'warning' && arg('warn', '0') === '1') problems.push(`(warning) ${m.text().slice(0, 300)}`);
+    });
     page.on('pageerror', (e) => problems.push(`[${view}/${light}] ${e.message}`));
     let url;
     if (app === 'legacy') {
