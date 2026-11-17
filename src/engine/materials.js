@@ -43,7 +43,9 @@ import * as T from 'three';
       const plankW = (7.25 / 12) * ppf;
       const rows = Math.round(s / plankW);
       const h = s / rows;
-      const tones = ['#5a3a26', '#6b4630', '#4e3221', '#73503a', '#62412c', '#57392a'];
+      // Neighboring planks differ only a little, as they do in a real floor; wider steps
+      // read as a checkerboard from eye height.
+      const tones = ['#5a3a26', '#62402b', '#553625', '#66442e', '#5e3d29', '#58392a'];
       for (let row = 0; row < rows; row++) {
         let x = -r() * 4 * ppf;
         while (x < s) {
@@ -51,7 +53,7 @@ import * as T from 'three';
           const base = tones[Math.floor(r() * tones.length)];
           g.fillStyle = base;
           g.fillRect(x, row * h, len, h);
-          for (let k = 0; k < 9; k++) {
+          for (let k = 0; k < 14; k++) {
             g.strokeStyle = `rgba(${r() > 0.5 ? '30,18,10' : '140,100,70'},${0.08 + r() * 0.12})`;
             g.lineWidth = 0.6 + r() * 1.6;
             const yy = row * h + r() * h;
@@ -60,11 +62,11 @@ import * as T from 'three';
             g.bezierCurveTo(x + len * 0.3, yy + (r() - 0.5) * 6, x + len * 0.7, yy + (r() - 0.5) * 6, x + len, yy);
             g.stroke();
           }
-          g.fillStyle = 'rgba(20,12,6,0.55)';
+          g.fillStyle = 'rgba(20,12,6,0.4)';
           g.fillRect(x, row * h, 1.5, h);
           x += len;
         }
-        g.fillStyle = 'rgba(20,12,6,0.5)';
+        g.fillStyle = 'rgba(20,12,6,0.38)';
         g.fillRect(0, row * h, s, 1.2);
       }
     });

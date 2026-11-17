@@ -1,34 +1,111 @@
-# Apartment planner: project notes
+# Home planner: project notes
 
-3D walkthrough and furniture planner for Portofino Place Apartments (West Palm Beach, FL), plan B1: 2 bed / 2 bath, 1,109 sq ft.
+A 3D planner for furnishing a home at true scale: walk through a floor plan, place real
+furniture, and compare layouts. It started with Portofino Place Apartments (West Palm
+Beach, FL), plan B1: 2 bed / 2 bath, 1,109 sq ft.
 
-## Files
+## Running it
 
-- `index.html`: page markup and styles. Loads three.js 0.147 (classic scripts from jsDelivr, no build step).
-- `floorplans/portofino-b1.js`: the floor plan as data, in feet (walls, openings, rooms, fixtures). Traced from the leasing image at about 12.8 px/ft, so allow about 6 in either way. A new apartment is a new file here.
-- `furniture/catalog.js`: furniture items in inches (independent of any floor plan), plus the starting layout per plan.
-- `js/materials.js`: procedural textures and shared materials.
-- `js/builder.js`: turns a floor plan into 3D (walls, doors, windows, fixtures) and builds the outdoor scene.
-- `js/furniture.js`: one model builder per furniture item (`models.<name>`), in inches.
-- `js/placement.js`: select, drag, rotate, sizes, clearances, placing from the catalog. Layouts save to the browser's localStorage per plan.
-- `js/catalog-ui.js`: the Furnish tray (thumbnails, tabs, search, drag and drop).
-- `js/visuals.js`: sky, time-of-day presets, sunbeams, ambient occlusion, bloom, tone mapping.
-- `js/app.js`: views (3D, floor plan, walk), collisions, doors, measure tool, minimap, main loop.
+```
+npm install
+npm run dev          # http://127.0.0.1:5173
+npm test             # logic tests
+npm run test:e2e     # browser smoke tests (uses the installed Chrome; starts the dev server if needed)
+npm run build        # type check + production bundle in dist/
+```
 
-## Adding a furniture item
+Node 22.11 is installed on the development machine, which is just below what Vite 7+ and
+Vitest 4+ need, so the toolchain is pinned to Vite 6 and Vitest 3. After a Node update,
+bump both in package.json.
 
-1. Research real dimensions; note in the item's `notes` what is published and what is estimated. Use `estimate:` when the overall size is not confirmed.
-2. Add an entry to `furniture/catalog.js` and a model builder in `js/furniture.js`.
-3. Optionally add it to `DEFAULT_LAYOUTS` with a new unique `id` so it appears for existing saved layouts.
+Useful URL options: `?plan=<id>`, `?view=overview|plan|walk`, `?light=morning|midday|sunset|night`,
+`?room=<room id>`, `?hq=0|1`, `?walls=cut|full`, `?tray=0|1`, and `?fresh=1` (ignore and do
+not write anything saved on this device; used by tests).
+
+## How it is put together
+
+One store holds everything. The 3D engine and the interface both read it and change it
+through the same actions.
+
+- `src/model/`: pure logic with unit tests. `types.ts` (data shapes), `plan.ts` (openings,
+  bounds, rooms, surroundings), `catalog.ts` (resolving a placed piece to its exact spec),
+  `layout.ts` (footprints, clearances, snapping, edits), `units.ts`.
+- `src/data/`: what ships with the app. `plans/` (one file per floor plan, in feet),
+  `catalog/ours.ts` (the real pieces we have picked, in inches), `index.ts` (registers
+  plans and items, and holds each plan's starting layout).
+- `src/store/`: `index.ts` (state and every action, including undo), `library.ts` (saving
+  on this device), `prefs.ts` (per-device settings and URL options).
+- `src/engine/`: three.js only. `engine.ts` (views, walking, doors, measuring, minimap),
+  `placement.ts` (furniture objects, selection guides, dragging, placing), `builder.js`
+  (floor plan to 3D, surroundings), `furniture.js` (model helpers and the hand-built
+  models), `materials.js`, `visuals.js` (time of day, sky, sunbeams, effects),
+  `thumbnails.ts`.
+- `src/ui/`: React panels. `App.tsx`, `panels.tsx`, `CatalogTray.tsx`, `Inspector.tsx`.
+- `tests/unit/`, `tests/e2e/`: tests. `tests/capture.mjs` and `tests/probe.mjs` take
+  screenshots for comparing the look before and after a change (`npm run shots`).
+
+Units: plans are in feet (x east, y south, wall points on centerlines). Furniture is in
+inches and never depends on a plan, so every piece works in any home.
+
+## Adding a furniture piece
+
+1. Find the real dimensions. In the item's `notes`, say which figures are published and
+   which are estimated. Set `estimate` when the overall size is not confirmed. Never guess
+   a size silently.
+2. Add an entry to `src/data/catalog/ours.ts`.
+3. If it needs its own shape, add a model to `src/engine/furniture.js` (`models.<name>`,
+   built in inches with the origin at the center of the footprint on the floor and the
+   back facing -z) and name it in the entry's `model`. Without one it renders as a block
+   at true size.
+4. Optionally add it to a plan's starting layout in `src/data/index.ts` with a new unique
+   `id`. Existing saved layouts pick up new starting pieces once.
+
+## Adding a floor plan
+
+1. Copy `src/data/plans/sample-1bed.ts` and describe the new plan: outline, walls with
+   their openings, floors, rooms (with a `type`), and built-in fixtures. The header of
+   `portofino-b1.ts` explains the opening fields.
+2. Register it in `src/data/index.ts`, with a starting layout if wanted.
+3. Leave out `site`, `nightLights` and `sunAz` and the surroundings, night lighting and
+   sun direction are worked out from the plan. Set them to place things by hand.
+4. `npm test` checks every plan for walls of zero length, openings that fall off their
+   wall, duplicate room ids and a start position outside every room.
 
 ## Current furniture
 
-CB2 Drommen queen bed (primary bedroom), IKEA STOCKHOLM oval coffee table, wall TVs with 55/65/75 in sizes (living room 65, primary 55), curved boucle sofa and stacked swivel chair from an OfferUp listing (maker unknown, sizes estimated; ask seller for measurements), Secretlab MAGNUS Pro desk and TITAN Evo chair (guest bedroom).
+CB2 Drommen queen bed, IKEA STOCKHOLM oval coffee table, wall TVs in 55/65/75 in, curved
+boucle sofa and stacked swivel chair from an OfferUp listing (maker unknown, sizes
+estimated; ask the seller for measurements), Secretlab MAGNUS Pro desk and TITAN Evo chair.
+
+## Roadmap
+
+Done:
+- Stage 0: baseline screenshots, git history.
+- Stage 1: rebuilt on Vite, TypeScript and React with a central store; undo and redo;
+  named layouts per plan; plans swap at runtime; three.js 0.187 with new effects; a
+  sample second plan; unit and smoke tests.
+
+Next:
+- Deploy to Vercel (needs `npx vercel login` once).
+- Stage 2: furniture library. Finishes, generic builders (sofa, bed, table, storage, rug,
+  lamp, plant, art and more), about 50 stand-ins tagged "Typical size", color swatches,
+  editable sizes, adding your own piece in the app.
+- Stage 3: Sims-style controls. Layers (rugs under, wall pieces snap to walls, things on
+  tables), alignment guides, rotate handle, multi-select, swap in place, outlines, walls
+  that cut away with the camera. This is also where walls get built once at both heights
+  and where clearances learn about angled walls and rotated pieces.
+- Stage 4: room presets that carry between plans, shopping list with a total, lamps that
+  light at night, photo mode.
+- Stage 5: calibrate a plan from a measured length, move walls, door-swing and walkway checks.
+- Stage 6: shared saving between devices (Vercel functions, Redis for documents, Blob for
+  photos, a household passcode).
+- Later: in-app floor plan importer from an image, 3D model files for furniture, importing
+  from a listing link, printable plans.
 
 ## Open items
 
 - Sofa and swivel chair dimensions are estimates until the seller measures them.
-- Real room dimensions from the leasing office would improve the floor plan.
-- The building's compass orientation is unknown; the sun is aimed through the windows for looks.
-- Layouts are per browser. Shared layouts (so two people see the same arrangement and can upload photos) are not built yet.
-- Possible next steps: 85 in TV option, more furniture, rounded edges on cabinets, shared catalog.
+- Real room dimensions from the leasing office would improve the B1 plan.
+- B1's compass orientation is unknown; the sun is aimed through the windows for looks.
+- Layouts are saved per device until stage 6.
+- On phones the plan panel takes a lot of height; revisit with the stage 3 toolbar work.

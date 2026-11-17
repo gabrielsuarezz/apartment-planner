@@ -582,8 +582,15 @@ select, .lay-edit input {
   flex: 1;
 }
 select:focus-visible, .lay-edit input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.layouts { padding: 10px 12px; display: grid; gap: 8px; }
+.layouts { display: grid; gap: 7px; margin-top: 4px; }
 .lay-head { display: flex; align-items: center; gap: 8px; }
+.lay-links { display: flex; gap: 14px; }
+.ident h1.long { font-size: 27px; line-height: 1.05; }
+.ident h1.long small { vertical-align: 2px; }
+@media (max-width: 720px) {
+  .ident .field-row, .ident .layouts { grid-column: 1 / -1; }
+  .ident h1.long { font-size: 22px; }
+}
 .lay-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .lay-actions button { padding: 5px 10px; border-radius: 6px; border: 1px solid var(--line); font-weight: 600; font-size: 12.5px; }
 .lay-actions button:hover { background: var(--accent-soft); }

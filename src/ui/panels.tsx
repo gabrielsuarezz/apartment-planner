@@ -17,7 +17,7 @@ export function IdentPanel() {
   return (
     <section className="ident panel" aria-label="Floor plan">
       <span className="eyebrow" id="plan-complex">{place || (plan.sample ? 'Sample plan' : 'Floor plan')}</span>
-      <h1><span id="plan-name">{plan.name}</span><small>Floor plan</small></h1>
+      <h1 className={plan.name.length > 4 ? 'long' : undefined}><span id="plan-name">{plan.name}</span><small>Floor plan</small></h1>
       <span className="facts" id="plan-facts">{planFacts(plan)}</span>
       {list.length > 1 && (
         <label className="field-row">
@@ -29,12 +29,13 @@ export function IdentPanel() {
           </select>
         </label>
       )}
+      <LayoutControls />
     </section>
   );
 }
 
 /* ---------- layouts ---------- */
-export function LayoutPanel() {
+function LayoutControls() {
   const layout = useApp((s) => currentLayout(s));
   // Depend on the layouts map so the list refreshes when one is added, renamed or removed.
   const layouts = useApp((s) => s.layouts);
@@ -76,7 +77,7 @@ export function LayoutPanel() {
   };
 
   return (
-    <section className="layouts panel" aria-label="Layouts">
+    <div className="layouts" role="group" aria-label="Layouts">
       <div className="lay-head">
         <span className="field-label">Layout</span>
         <select id="layout-select" aria-label="Layout" value={layout.id} onChange={(e) => actions.switchLayout(e.target.value)}>
@@ -84,10 +85,10 @@ export function LayoutPanel() {
         </select>
       </div>
       {!editing && !confirmDelete && (
-        <div className="lay-actions">
-          <button type="button" onClick={() => begin('new')}>New</button>
-          <button type="button" onClick={() => begin('rename')}>Rename</button>
-          {list.length > 1 && <button type="button" onClick={() => setConfirmDelete(true)}>Delete</button>}
+        <div className="lay-links">
+          <button type="button" className="link-btn" onClick={() => begin('new')}>New layout</button>
+          <button type="button" className="link-btn" onClick={() => begin('rename')}>Rename</button>
+          {list.length > 1 && <button type="button" className="link-btn" onClick={() => setConfirmDelete(true)}>Delete</button>}
         </div>
       )}
       {editing && (
@@ -125,7 +126,7 @@ export function LayoutPanel() {
           </div>
         </div>
       )}
-    </section>
+    </div>
   );
 }
 

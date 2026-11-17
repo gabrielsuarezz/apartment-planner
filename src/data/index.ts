@@ -2,8 +2,9 @@
 import type { CatalogItem, Plan, SeedEntry } from '../model/types';
 import { ours } from './catalog/ours';
 import { portofinoB1 } from './plans/portofino-b1';
+import { sample1Bed } from './plans/sample-1bed';
 
-export const BUILTIN_PLANS: Plan[] = [portofinoB1];
+export const BUILTIN_PLANS: Plan[] = [portofinoB1, sample1Bed];
 
 export const BUILTIN_ITEMS: CatalogItem[] = [...ours];
 
@@ -20,5 +21,11 @@ export const STARTING_LAYOUTS: Record<string, SeedEntry[]> = {
     { id: 'b1-sofa', item: 'offerup-curved-boucle-sofa', x: 17.4, y: 15.6, rot: 90 },
     { id: 'b1-desk', item: 'secretlab-magnus-pro', x: 7.6, y: 2.615, rot: 0 },
     { id: 'b1-desk-chair', item: 'secretlab-titan-evo', size: 'Regular', x: 7.6, y: 4.95, rot: 180 }
+  ],
+  'sample-1bed': [
+    { id: 's1-bed', item: 'cb2-drommen-queen', x: 25.85, y: 6.5, rot: -90 },
+    { id: 's1-sofa', item: 'offerup-curved-boucle-sofa', x: 2.6, y: 6.0, rot: 90 },
+    { id: 's1-coffee', item: 'ikea-stockholm-oval-walnut', x: 6.7, y: 6.0, rot: 90 },
+    { id: 's1-tv', item: 'tv-4k-led', size: 65, elev: 42, x: 17.7125, y: 6.0, rot: -90 }
   ]
 };

@@ -411,7 +411,8 @@ function ensureLayout(): void {
 }
 
 /* ---------- start-up and saving ---------- */
-let saveTimer = 0;
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let saving = false;
 
 export async function initStore(): Promise<void> {
   const saved = fresh ? null : await loadLibrary();
@@ -419,11 +420,12 @@ export async function initStore(): Promise<void> {
   ensureLayout();
   set({ ready: true });
 
-  if (fresh) return;
+  if (fresh || saving) return;
+  saving = true;
   store.subscribe((s, prev) => {
     if (s.layouts === prev.layouts && s.seeded === prev.seeded) return;
-    window.clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(() => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
       const now = getState();
       void saveLibrary({ layouts: now.layouts, seeded: now.seeded });
     }, 400);

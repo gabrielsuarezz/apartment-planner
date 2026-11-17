@@ -4,7 +4,7 @@ import type { Engine } from '../engine/engine';
 import { useApp } from '../store';
 import { CatalogTray } from './CatalogTray';
 import { Inspector } from './Inspector';
-import { Hint, IdentPanel, Joystick, LayoutPanel, LightBar, MeasureReadout, ModeBar, RoomsPanel, Toast, Toolbar } from './panels';
+import { Hint, IdentPanel, Joystick, LightBar, MeasureReadout, ModeBar, RoomsPanel, Toast, Toolbar } from './panels';
 
 const EngineContext = createContext<Engine | null>(null);
 export const useEngine = (): Engine | null => useContext(EngineContext);
@@ -52,7 +52,6 @@ export function App() {
 
         <div className="side">
           <IdentPanel />
-          <LayoutPanel />
           <RoomsPanel />
         </div>
 

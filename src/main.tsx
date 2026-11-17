@@ -1,7 +1,10 @@
 import { createRoot } from 'react-dom/client';
 import './styles/app.css';
-import { initStore } from './store';
+import { actions, initStore, store } from './store';
 import { App } from './ui/App';
+
+// Handles for the browser console and for tests.
+Object.assign(window, { __app: { store, actions } });
 
 function bootError(message: string): void {
   if (document.getElementById('boot-error')) return;

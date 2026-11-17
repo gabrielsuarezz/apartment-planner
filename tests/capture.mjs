@@ -1,15 +1,16 @@
 /*
-  Screenshot capture for visual comparison.
+  Screenshot capture for comparing the look before and after a change.
 
-    node tests/capture.mjs --app legacy --out tests/shots/baseline
-    node tests/capture.mjs --app new --url http://localhost:5173 --out tests/shots/current
-    node tests/capture.mjs --diff tests/shots/baseline tests/shots/current
+    node tests/capture.mjs --out tests/shots/before        (with the dev server running)
+    ...make the change...
+    node tests/capture.mjs --out tests/shots/after
+    node tests/capture.mjs --diff tests/shots/before tests/shots/after
 
-  Each run saves one scene shot per view and time of day with the panels hidden,
-  plus one shot per view with the interface visible.
+  Each run saves one scene shot per view and time of day with the panels hidden, plus one
+  shot per view with the interface visible. Options: --url, --plan, --views, --lights,
+  --hq 0|1, --ui 0|1, --settle <ms>, --warn 1 (also report console warnings).
 */
 import { chromium } from '@playwright/test';
-import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,29 +22,9 @@ const arg = (name, fallback) => {
   return i >= 0 ? args[i + 1] : fallback;
 };
 
-const VIEWS = (arg('views', 'overview,plan,walk')).split(',');
-const LIGHTS = (arg('lights', 'morning,midday,sunset,night')).split(',');
+const VIEWS = arg('views', 'overview,plan,walk').split(',');
+const LIGHTS = arg('lights', 'morning,midday,sunset,night').split(',');
 const SIZE = { width: 1440, height: 900 };
-
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
-
-function serve(dir) {
-  return new Promise((resolve) => {
-    const server = http.createServer((req, res) => {
-      const rel = decodeURIComponent(req.url.split('?')[0]);
-      const file = path.join(dir, rel === '/' ? 'index.html' : rel);
-      if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-        res.writeHead(404);
-        res.end('not found');
-        return;
-      }
-      const type = MIME[path.extname(file)] || 'application/octet-stream';
-      res.writeHead(200, { 'content-type': type.startsWith('image/') ? type : type + '; charset=utf-8', 'cache-control': 'no-store' });
-      fs.createReadStream(file).pipe(res);
-    });
-    server.listen(0, '127.0.0.1', () => resolve({ server, url: `http://127.0.0.1:${server.address().port}` }));
-  });
-}
 
 async function diff(a, b) {
   const { PNG } = await import('pngjs');
@@ -72,17 +53,12 @@ async function diff(a, b) {
 }
 
 async function capture() {
-  const app = arg('app', 'new');
-  const out = path.resolve(root, arg('out', 'tests/shots/' + app));
+  const base = arg('url', 'http://127.0.0.1:5173');
+  const out = path.resolve(root, arg('out', 'tests/shots/current'));
+  const plan = arg('plan', '');
+  const hq = arg('hq', '1') === '1';
+  const settle = +arg('settle', 4500);
   fs.mkdirSync(out, { recursive: true });
-  let base = arg('url', null);
-  let server = null;
-  if (app === 'legacy') {
-    const s = await serve(path.join(root, 'legacy'));
-    base = s.url;
-    server = s.server;
-  }
-  if (!base) throw new Error('pass --url for the new app');
 
   const browser = await chromium.launch({
     channel: 'chrome',
@@ -90,8 +66,6 @@ async function capture() {
     args: ['--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--enable-webgl']
   });
   const problems = [];
-  const settle = +arg('settle', 4500);
-  const hq = arg('hq', '1') === '1';
 
   async function shot(view, light, withUi) {
     const ctx = await browser.newContext({ viewport: SIZE, deviceScaleFactor: 1 });
@@ -101,24 +75,11 @@ async function capture() {
       else if (m.type() === 'warning' && arg('warn', '0') === '1') problems.push(`(warning) ${m.text().slice(0, 300)}`);
     });
     page.on('pageerror', (e) => problems.push(`[${view}/${light}] ${e.message}`));
-    let url;
-    if (app === 'legacy') {
-      await ctx.addInitScript(({ view, light, withUi, hq }) => {
-        const set = (k, v) => localStorage.setItem('apt:' + k, JSON.stringify(v));
-        set('light', light);
-        set('mode', view);
-        set('hq', hq);
-        set('cutaway', true);
-        set('catalog:open', withUi);
-      }, { view, light, withUi, hq });
-      url = `${base}/index.html?view=${view}`;
-    } else {
-      url = `${base}/?view=${view}&light=${light}&hq=${hq ? 1 : 0}&walls=cut&tray=${withUi ? 1 : 0}&fresh=1`;
-    }
-    await page.goto(url, { waitUntil: 'load' });
+    const query = `view=${view}&light=${light}&hq=${hq ? 1 : 0}&walls=cut&tray=${withUi ? 1 : 0}&fresh=1${plan ? '&plan=' + plan : ''}`;
+    await page.goto(`${base}/?${query}`, { waitUntil: 'load' });
     await page.waitForSelector('canvas', { timeout: 30000 });
     if (!withUi) {
-      await page.addStyleTag({ content: '.panel, #labels, #clear-labels, #crosshair, #joystick, #minimap, #measure-label, [data-ui] { visibility: hidden !important; }' });
+      await page.addStyleTag({ content: '.panel, #labels, #clear-labels, #crosshair, #joystick, #minimap, #measure-label { visibility: hidden !important; }' });
     }
     await page.waitForTimeout(settle);
     const name = withUi ? `ui-${view}.png` : `scene-${light}-${view}.png`;
@@ -131,7 +92,6 @@ async function capture() {
   if (arg('ui', '1') === '1') for (const view of VIEWS) await shot(view, 'sunset', true);
 
   await browser.close();
-  if (server) server.close();
   if (problems.length) {
     console.log('\nConsole problems:');
     [...new Set(problems)].forEach((p) => console.log('  ' + p));
