@@ -1,0 +1,712 @@
+/* Builds a Three.js group from a floor plan description (see floorplans/*.js).
+   Plan feet map to world units 1:1: plan x -> world x, plan y -> world z, height -> world y. */
+(function () {
+  const T = THREE;
+  const FACING = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
+  const OPEN_ANGLE = (82 * Math.PI) / 180;
+
+  function mesh(geo, mat, cast = true, receive = true) {
+    const m = new T.Mesh(geo, mat);
+    m.castShadow = cast;
+    m.receiveShadow = receive;
+    return m;
+  }
+
+  // Box UVs in feet, so tiled textures (granite) keep their true scale on any size of box.
+  function feetUV(geo, w, h, d) {
+    const uv = geo.attributes.uv;
+    const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+    for (let i = 0; i < uv.count; i++) {
+      const [su, sv] = dims[Math.floor(i / 4)];
+      uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+    }
+    return geo;
+  }
+
+  function boxRect(parent, x0, y0, x1, y1, z0, z1, mat, cast = true) {
+    const w = Math.abs(x1 - x0), d = Math.abs(y1 - y0), h = z1 - z0;
+    if (w <= 0.001 || d <= 0.001 || h <= 0.001) return null;
+    const geo = new T.BoxGeometry(w, h, d);
+    if (mat && mat.map && mat.map.repeat.x !== 1) feetUV(geo, w, h, d);
+    const m = mesh(geo, mat, cast);
+    m.position.set((x0 + x1) / 2, (z0 + z1) / 2, (y0 + y1) / 2);
+    parent.add(m);
+    return m;
+  }
+
+  function cyl(parent, r, h, x, y, z0, mat, seg = 32, sx = 1, sz = 1) {
+    const m = mesh(new T.CylinderGeometry(r, r, h, seg), mat);
+    m.scale.set(sx, 1, sz);
+    m.position.set(x, z0 + h / 2, y);
+    parent.add(m);
+    return m;
+  }
+
+  function shapeFrom(points, flipY) {
+    const s = new T.Shape();
+    points.forEach((p, i) => (i ? s.lineTo(p[0], flipY ? -p[1] : p[1]) : s.moveTo(p[0], flipY ? -p[1] : p[1])));
+    return s;
+  }
+
+  // Face helper: a thin panel on the front face of a rect, positioned by fractions along the face.
+  function frontPanel(parent, r, facing, f0, f1, z0, z1, mat, proud = 0.02, depth = 0.03) {
+    const [x0, y0, x1, y1] = r;
+    if (facing === 'n' || facing === 's') {
+      const ax = x0 + (x1 - x0) * f0, bx = x0 + (x1 - x0) * f1;
+      const y = facing === 'n' ? y0 - proud : y1 + proud;
+      return boxRect(parent, ax, y - depth / 2, bx, y + depth / 2, z0, z1, mat, false);
+    }
+    const ay = y0 + (y1 - y0) * f0, by = y0 + (y1 - y0) * f1;
+    const x = facing === 'w' ? x0 - proud : x1 + proud;
+    return boxRect(parent, x - depth / 2, ay, x + depth / 2, by, z0, z1, mat, false);
+  }
+
+  window.buildApartment = function (plan, M, opts) {
+    const H = Math.min(opts.wallHeight || plan.ceiling, plan.ceiling);
+    const fullH = plan.ceiling;
+    const DH = plan.doorHeight || 6.67;
+    const root = new T.Group();
+    const colliders = [];
+    const doors = [];
+    const clickables = [];
+    const ceiling = new T.Group();
+    const capMats = (side) => [side, side, M.cap, side, side, side];
+
+    /* ---------- walls ---------- */
+    plan.walls.forEach((w, wi) => {
+      const ax = w.a[0], ay = w.a[1];
+      const dx = w.b[0] - ax, dy = w.b[1] - ay;
+      const len = Math.hypot(dx, dy);
+      const ux = dx / len, uy = dy / len;
+      const nx = -uy, ny = ux;
+      const t = w.t;
+      const rotY = -Math.atan2(uy, ux);
+      const wallMat = capMats(w.ext ? M.wall : M.wall);
+      const at = (s, off = 0) => [ax + ux * s + nx * off, ay + uy * s + ny * off];
+
+      function piece(s0, s1, z0, z1, thick, mat, off = 0, cast = true) {
+        z1 = Math.min(z1, H);
+        if (s1 - s0 <= 0.001 || z1 - z0 <= 0.001) return null;
+        const g = new T.BoxGeometry(s1 - s0, z1 - z0, thick);
+        const m = mesh(g, mat, cast);
+        const c = at((s0 + s1) / 2, off);
+        m.position.set(c[0], (z0 + z1) / 2, c[1]);
+        m.rotation.y = rotY;
+        root.add(m);
+        return m;
+      }
+
+      function solid(s0, s1) {
+        if (s1 - s0 <= 0.01) return;
+        piece(s0, s1, 0, fullH, t, wallMat);
+        if (!w.balcony) piece(s0, s1, 0, 0.32, t + 0.06, M.trim, 0, false);
+        const p0 = at(Math.max(s0, 0)), p1 = at(Math.min(s1, len));
+        colliders.push({ kind: 'seg', ax: p0[0], ay: p0[1], bx: p1[0], by: p1[1], r: t / 2 });
+      }
+
+      function casing(s0, s1, head) {
+        const k = 0.22;
+        piece(s0 - k, s0, 0.001, head + k, t + 0.1, M.trim, 0, false);
+        piece(s1, s1 + k, 0.001, head + k, t + 0.1, M.trim, 0, false);
+        piece(s0 - k, s1 + k, head, head + k, t + 0.1, M.trim, 0, false);
+      }
+
+      const ops = (w.openings || []).map((o) => {
+        let s0, s1;
+        if (o.span) [s0, s1] = o.span;
+        else {
+          const axis = Math.abs(ux) > Math.abs(uy) ? 0 : 1;
+          const u = axis ? uy : ux;
+          const a = axis ? ay : ax;
+          s0 = (o.range[0] - a) / u;
+          s1 = (o.range[1] - a) / u;
+          if (s0 > s1) [s0, s1] = [s1, s0];
+        }
+        return Object.assign({}, o, { s0, s1 });
+      }).sort((p, q) => p.s0 - q.s0);
+
+      let cur = -t / 2;
+      ops.forEach((o, oi) => {
+        solid(cur, o.s0);
+        cur = o.s1;
+        const key = `${plan.id}:${wi}:${oi}`;
+
+        if (o.type === 'window') {
+          piece(o.s0, o.s1, 0, o.sill, t, wallMat);
+          piece(o.s0, o.s1, 0, 0.32, t + 0.06, M.trim, 0, false);
+          piece(o.s0, o.s1, o.head, fullH, t, wallMat);
+          piece(o.s0, o.s1, Math.min(o.sill + 0.07, H), Math.min(o.head - 0.04, H), 0.04, M.glass, 0, false);
+          piece(o.s0 - 0.18, o.s1 + 0.18, o.sill - 0.08, o.sill + 0.06, t + 0.28, M.trim, 0, false);
+          const mid = (o.s0 + o.s1) / 2;
+          [[o.s0, o.s0 + 0.12], [o.s1 - 0.12, o.s1], [mid - 0.05, mid + 0.05]].forEach(([a, b]) =>
+            piece(a, b, o.sill + 0.06, o.head, 0.16, M.frame, 0, false));
+          piece(o.s0, o.s1, o.head - 0.12, o.head, 0.16, M.frame, 0, false);
+          piece(o.s0, o.s1, (o.sill + o.head) / 2 - 0.04, (o.sill + o.head) / 2 + 0.04, 0.16, M.frame, 0, false);
+          const p0 = at(o.s0), p1 = at(o.s1);
+          colliders.push({ kind: 'seg', ax: p0[0], ay: p0[1], bx: p1[0], by: p1[1], r: t / 2 });
+          return;
+        }
+
+        const head = o.head || DH;
+        piece(o.s0, o.s1, head, fullH, t, wallMat);
+
+        if (o.type === 'slider') {
+          const mid = (o.s0 + o.s1) / 2;
+          const fixed = new T.Group();
+          const moving = new T.Group();
+          function panel(group, s0, s1, off) {
+            const g = new T.Group();
+            const pl = s1 - s0;
+            const add = (a, b, z0, z1, th, mat) => {
+              const m = mesh(new T.BoxGeometry(b - a, Math.min(z1, H) - z0, th), mat, mat !== M.glass);
+              m.position.set((a + b) / 2 - pl / 2, (z0 + Math.min(z1, H)) / 2, 0);
+              if (Math.min(z1, H) - z0 > 0.001) g.add(m);
+            };
+            add(0, pl, 0.1, head - 0.1, 0.03, M.glass);
+            add(0, 0.16, 0, head, 0.12, M.frame);
+            add(pl - 0.16, pl, 0, head, 0.12, M.frame);
+            add(0, pl, 0, 0.22, 0.12, M.frame);
+            add(0, pl, head - 0.16, head, 0.12, M.frame);
+            const c = at((s0 + s1) / 2, off);
+            g.position.set(c[0], 0, c[1]);
+            g.rotation.y = rotY;
+            group.add(g);
+            return g;
+          }
+          panel(fixed, o.s0, mid + 0.08, 0.07);
+          const mp = panel(moving, mid - 0.08, o.s1, -0.07);
+          root.add(fixed, moving);
+          piece(o.s0, o.s1, 0, 0.06, t, M.darkSteel, 0, false);
+          casing(o.s0, o.s1, head);
+          const closed = mp.position.clone();
+          const shift = at(-(o.s1 - mid - 0.1), 0);
+          const open = new T.Vector3(closed.x + (shift[0] - ax), 0, closed.z + (shift[1] - ay));
+          const pa = at(o.s0), pm = at(mid), pb = at(o.s1);
+          colliders.push({ kind: 'seg', ax: pa[0], ay: pa[1], bx: pm[0], by: pm[1], r: 0.1 });
+          const door = {
+            key, kind: 'slider', label: o.label || 'Sliding door', open: false, t: 0,
+            collider: { kind: 'seg', ax: pm[0], ay: pm[1], bx: pb[0], by: pb[1], r: 0.1 },
+            apply(v) { mp.position.lerpVectors(closed, open, v); }
+          };
+          mp.traverse((m) => { if (m.isMesh) { m.userData.door = door; clickables.push(m); } });
+          doors.push(door);
+          return;
+        }
+
+        if (o.type === 'door') {
+          casing(o.s0, o.s1, head);
+          const width = o.s1 - o.s0;
+          const leaves = o.double
+            ? [{ hs: o.s0, dir: 1, lw: width / 2 }, { hs: o.s1, dir: -1, lw: width / 2 }]
+            : [{ hs: o.hinge === 'b' ? o.s1 : o.s0, dir: o.hinge === 'b' ? -1 : 1, lw: width }];
+          const sw = o.swing || 1;
+          const pivots = [];
+          leaves.forEach((lf) => {
+            const hp = at(lf.hs);
+            const ldx = ux * lf.dir, ldy = uy * lf.dir;
+            const th0 = -Math.atan2(ldy, ldx);
+            let th1 = th0 + OPEN_ANGLE;
+            if (Math.cos(th1) * nx * sw + -Math.sin(th1) * ny * sw < 0) th1 = th0 - OPEN_ANGLE;
+            const pivot = new T.Group();
+            pivot.position.set(hp[0], 0, hp[1]);
+            const lh = Math.min(head - 0.03, H);
+            const leaf = mesh(new T.BoxGeometry(lf.lw - 0.06, lh, 0.13), M.door);
+            leaf.position.set(lf.lw / 2, lh / 2, 0);
+            pivot.add(leaf);
+            if (lh > 3) {
+              [-0.09, 0.09].forEach((zz) => {
+                const k = mesh(new T.SphereGeometry(0.075, 12, 8), M.chrome, false, false);
+                k.position.set(lf.lw - 0.3, 3.0, zz);
+                pivot.add(k);
+              });
+            }
+            root.add(pivot);
+            pivots.push({ pivot, th0, th1, leaf });
+          });
+          const pa = at(o.s0), pb = at(o.s1);
+          const door = {
+            key, kind: 'door', label: o.label || 'Door', open: o.id !== 'entry', t: o.id === 'entry' ? 0 : 1,
+            collider: { kind: 'seg', ax: pa[0], ay: pa[1], bx: pb[0], by: pb[1], r: 0.12 },
+            apply(v) { pivots.forEach((p) => (p.pivot.rotation.y = p.th0 + (p.th1 - p.th0) * v)); }
+          };
+          pivots.forEach((p) => { p.leaf.userData.door = door; clickables.push(p.leaf); });
+          doors.push(door);
+        }
+      });
+      solid(cur, len + t / 2);
+    });
+
+    /* ---------- floors, slab, ceiling ---------- */
+    const outlineShape = shapeFrom(plan.outline, true);
+    const base = mesh(new T.ShapeGeometry(outlineShape), M.floor.wood, false, true);
+    base.rotation.x = -Math.PI / 2;
+    root.add(base);
+    plan.floors.forEach((f, i) => {
+      const m = mesh(new T.ShapeGeometry(shapeFrom(f.poly, true)), M.floor[f.material], false, true);
+      m.rotation.x = -Math.PI / 2;
+      m.position.y = 0.01;
+      m.renderOrder = 1;
+      root.add(m);
+    });
+    const slabShapes = [plan.outline].concat(plan.floors.filter((f) => f.material === 'concrete').map((f) => f.poly));
+    slabShapes.forEach((poly) => {
+      const g = new T.ExtrudeGeometry(shapeFrom(poly, true), { depth: 0.8, bevelEnabled: false });
+      const m = mesh(g, M.slab, false, true);
+      m.rotation.x = -Math.PI / 2;
+      m.position.y = -1.05;
+      root.add(m);
+    });
+    slabShapes.forEach((poly) => {
+      const m = mesh(new T.ShapeGeometry(shapeFrom(poly, false)), M.ceiling, true, false);
+      m.rotation.x = Math.PI / 2;
+      m.position.y = fullH;
+      ceiling.add(m);
+    });
+    const lights = [];
+    plan.rooms.filter((r) => !r.small).forEach((r) => {
+      const cx = (r.rect[0] + r.rect[2]) / 2, cy = (r.rect[1] + r.rect[3]) / 2;
+      const disc = new T.Mesh(new T.CircleGeometry(0.55, 32), M.light);
+      disc.rotation.x = Math.PI / 2;
+      disc.position.set(cx, fullH - 0.02, cy);
+      ceiling.add(disc);
+      lights.push([cx, cy]);
+    });
+    root.add(ceiling);
+
+    /* ---------- fixtures ---------- */
+    const fx = new T.Group();
+    root.add(fx);
+    const blocker = (x0, y0, x1, y1) => colliders.push({ kind: 'box', x0, y0, x1, y1 });
+
+    function counterBlock(x0, y0, x1, y1, h, opts = {}) {
+      boxRect(fx, x0 + 0.08, y0 + 0.08, x1 - 0.08, y1 - 0.08, 0, 0.33, M.cabinetGap, false);
+      if (!opts.noCabinet) boxRect(fx, x0 + 0.03, y0 + 0.03, x1 - 0.03, y1 - 0.03, 0.33, h - 0.1, M.cabinet);
+      boxRect(fx, x0 - 0.04, y0 - 0.04, x1 + 0.04, y1 + 0.04, h - 0.1, h, M.granite);
+    }
+
+    function faucet(x, y, z, dir, scale = 1) {
+      const g = new T.Group();
+      const post = mesh(new T.CylinderGeometry(0.05 * scale, 0.06 * scale, 1.0 * scale, 12), M.chrome);
+      post.position.y = 0.5 * scale;
+      g.add(post);
+      const spout = mesh(new T.TorusGeometry(0.28 * scale, 0.04 * scale, 8, 16, Math.PI), M.chrome);
+      spout.position.set(0.28 * scale, 1.0 * scale, 0);
+      g.add(spout);
+      g.position.set(x, z, y);
+      g.rotation.y = -Math.atan2(dir[1], dir[0]);
+      fx.add(g);
+    }
+
+    plan.fixtures.forEach((f) => {
+      const x0 = f.x, y0 = f.y, x1 = f.x + (f.w || 0), y1 = f.y + (f.d || 0);
+      const r = [x0, y0, x1, y1];
+      switch (f.type) {
+        case 'counter': {
+          counterBlock(x0, y0, x1, y1, f.h || 3.0);
+          blocker(x0, y0, x1, y1);
+          break;
+        }
+        case 'island': {
+          const h = 3.0;
+          const cab = f.overhang === 'n' ? [x0, y0 + 1.0, x1, y1] : r;
+          boxRect(fx, cab[0] + 0.08, cab[1] + 0.08, cab[2] - 0.08, cab[3] - 0.08, 0, 0.33, M.cabinetGap, false);
+          boxRect(fx, cab[0] + 0.03, cab[1] + 0.03, cab[2] - 0.03, cab[3] - 0.03, 0.33, h - 0.1, M.cabinet);
+          boxRect(fx, x0, y0, x1, y1, h - 0.1, h, M.granite);
+          if (f.sink) {
+            const [sx, sy] = f.sink;
+            boxRect(fx, sx - 1.3, sy - 0.8, sx + 1.3, sy + 0.8, h, h + 0.01, M.steel, false);
+            boxRect(fx, sx - 1.2, sy - 0.7, sx - 0.05, sy + 0.7, h + 0.01, h + 0.015, M.darkSteel, false);
+            boxRect(fx, sx + 0.05, sy - 0.7, sx + 1.2, sy + 0.7, h + 0.01, h + 0.015, M.darkSteel, false);
+            faucet(sx, sy + 0.95, h, [0, -1]);
+          }
+          blocker(x0, y0, x1, y1);
+          break;
+        }
+        case 'range': {
+          boxRect(fx, x0 + 0.02, y0 + 0.02, x1 - 0.02, y1 - 0.02, 0, 2.95, M.steel);
+          boxRect(fx, x0, y0, x1, y1, 2.95, 3.0, M.blackGlass);
+          const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+          [[-0.45, -0.55], [-0.45, 0.55], [0.45, -0.55], [0.45, 0.55]].forEach(([a, b], i) => {
+            const ring = new T.Mesh(new T.RingGeometry(i % 2 ? 0.28 : 0.36, i % 2 ? 0.33 : 0.41, 32), M.darkSteel);
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.set(cx + a, 3.005, cy + b);
+            fx.add(ring);
+          });
+          frontPanel(fx, r, f.facing, 0.12, 0.88, 0.7, 2.2, M.blackGlass);
+          frontPanel(fx, r, f.facing, 0.15, 0.85, 2.3, 2.38, M.chrome, 0.12, 0.06);
+          blocker(x0, y0, x1, y1);
+          break;
+        }
+        case 'dishwasher': {
+          counterBlock(x0, y0, x1, y1, 3.0, { noCabinet: true });
+          boxRect(fx, x0 + 0.03, y0 + 0.03, x1 - 0.03, y1 - 0.03, 0.33, 2.9, M.steel);
+          frontPanel(fx, r, f.facing, 0.1, 0.9, 2.55, 2.62, M.chrome, 0.08, 0.05);
+          blocker(x0, y0, x1, y1);
+          break;
+        }
+        case 'fridge': {
+          boxRect(fx, x0 + 0.03, y0 + 0.03, x1 - 0.03, y1 - 0.03, 0, 5.9, M.steel);
+          frontPanel(fx, r, f.facing, 0.497, 0.503, 2.25, 5.9, M.darkSteel, 0.005, 0.02);
+          frontPanel(fx, r, f.facing, 0, 1, 2.2, 2.25, M.darkSteel, 0.005, 0.02);
+          frontPanel(fx, r, f.facing, 0.44, 0.47, 2.9, 5.2, M.chrome, 0.12, 0.06);
+          frontPanel(fx, r, f.facing, 0.53, 0.56, 2.9, 5.2, M.chrome, 0.12, 0.06);
+          frontPanel(fx, r, f.facing, 0.25, 0.75, 1.9, 1.98, M.chrome, 0.12, 0.06);
+          blocker(x0, y0, x1, y1);
+          break;
+        }
+        case 'uppers': {
+          const alongY = f.d > f.w;
+          const a0 = alongY ? y0 : x0, a1 = alongY ? y1 : x1;
+          const segs = f.skip ? [[a0, f.skip[0]], [f.skip[1], a1]] : [[a0, a1]];
+          segs.forEach(([s0, s1]) => {
+            if (alongY) boxRect(fx, x0, s0, x1, s1, 4.6, 7.6, M.cabinet);
+            else boxRect(fx, s0, y0, s1, y1, 4.6, 7.6, M.cabinet);
+          });
+          break;
+        }
+        case 'microwave': {
+          boxRect(fx, x0, y0, x1, y1, 4.8, 6.2, M.steel);
+          frontPanel(fx, r, f.facing, 0.08, 0.7, 4.95, 6.05, M.blackGlass);
+          break;
+        }
+        case 'vanity': {
+          const h = 2.85;
+          boxRect(fx, x0 + 0.06, y0 + 0.06, x1 - 0.06, y1 - 0.06, 0, 0.3, M.cabinetGap, false);
+          boxRect(fx, x0 + 0.02, y0 + 0.02, x1 - 0.02, y1 - 0.02, 0.3, h - 0.1, M.cabinet);
+          boxRect(fx, x0 - 0.03, y0 - 0.03, x1 + 0.03, y1 + 0.03, h - 0.1, h, M.granite);
+          const cy = (y0 + y1) / 2;
+          const front = f.wall === 'e' ? x0 : x1;
+          const wallX = f.wall === 'e' ? x1 + 0.0 : x0;
+          const sinkX = front + (f.wall === 'e' ? 0.85 : -0.85);
+          cyl(fx, 0.5, 0.02, sinkX, cy, h + 0.001, M.porcelain, 32, 0.75, 1.0);
+          cyl(fx, 0.44, 0.015, sinkX, cy, h + 0.012, M.basin, 32, 0.72, 1.0);
+          faucet(wallX + (f.wall === 'e' ? -0.25 : 0.25), cy, h, [f.wall === 'e' ? -1 : 1, 0], 0.7);
+          const mx = wallX + (f.wall === 'e' ? -0.03 : 0.03);
+          boxRect(fx, mx - 0.02, y0 + 0.15, mx + 0.02, y1 - 0.15, 3.6, 6.8, M.mirror, false);
+          boxRect(fx, mx - 0.12, y0 + 0.6, mx + 0.12, y1 - 0.6, 7.0, 7.25, M.chrome, false);
+          blocker(x0, y0, x1, y1);
+          break;
+        }
+        case 'toilet': {
+          const d = FACING[f.facing];
+          const g = new T.Group();
+          const tank = mesh(new T.BoxGeometry(0.65, 1.2, 1.7), M.porcelain);
+          tank.position.set(0.38, 2.0, 0);
+          g.add(tank);
+          const lid = mesh(new T.BoxGeometry(0.72, 0.08, 1.78), M.porcelain);
+          lid.position.set(0.38, 2.64, 0);
+          g.add(lid);
+          const bowl = mesh(new T.CylinderGeometry(0.55, 0.4, 1.3, 32), M.porcelain);
+          bowl.scale.set(1.35, 1, 1);
+          bowl.position.set(1.45, 0.65, 0);
+          g.add(bowl);
+          const seat = mesh(new T.TorusGeometry(0.45, 0.09, 10, 32), M.porcelain);
+          seat.rotation.x = Math.PI / 2;
+          seat.scale.set(1.35, 1, 1);
+          seat.position.set(1.48, 1.34, 0);
+          g.add(seat);
+          const water = new T.Mesh(new T.CircleGeometry(0.38, 24), M.basin);
+          water.rotation.x = -Math.PI / 2;
+          water.scale.set(1.3, 1, 1);
+          water.position.set(1.48, 1.2, 0);
+          g.add(water);
+          g.position.set(f.x, 0, f.y);
+          g.rotation.y = -Math.atan2(d[1], d[0]);
+          fx.add(g);
+          const ex = f.x + d[0] * 2.3, ey = f.y + d[1] * 2.3;
+          const px = Math.abs(d[1]) * 0.85, py = Math.abs(d[0]) * 0.85;
+          blocker(Math.min(f.x, ex) - px, Math.min(f.y, ey) - py, Math.max(f.x, ex) + px, Math.max(f.y, ey) + py);
+          break;
+        }
+        case 'tub': {
+          boxRect(fx, x0, y0, x1, y1, 0, 1.75, M.porcelain);
+          const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+          const iw = (x1 - x0) - 0.8, id = (y1 - y0) - 0.8;
+          const rr = Math.min(iw, id) / 2;
+          cyl(fx, rr, 0.02, cx, cy, 1.751, M.basin, 48, iw / (2 * rr), id / (2 * rr));
+          cyl(fx, rr * 0.92, 0.02, cx, cy, 1.758, M.porcelain, 48, (iw / (2 * rr)) * 0.98, (id / (2 * rr)) * 0.98).material = M.basin;
+          const long = (x1 - x0) > (y1 - y0);
+          faucet(long ? x0 + 0.25 : cx, long ? cy : y0 + 0.25, 1.75, long ? [1, 0] : [0, 1], 0.7);
+          blocker(x0, y0, x1, y1);
+          break;
+        }
+        case 'waterheater': {
+          cyl(fx, 0.95, 4.6, f.x, f.y, 0, M.heater, 32);
+          boxRect(fx, f.x - 0.9, f.y - 0.9, f.x + 0.9, f.y + 0.9, 4.9, 7.4, M.appliance);
+          blocker(f.x - 1, f.y - 1, f.x + 1, f.y + 1);
+          break;
+        }
+        case 'closet': {
+          (f.rods || []).forEach((side, si) => {
+            let rx0 = x0, ry0 = y0, rx1 = x1, ry1 = y1;
+            if (side === 'w') rx1 = x0 + 1.0;
+            if (side === 'e') rx0 = x1 - 1.0;
+            if (side === 'n') { ry1 = y0 + 1.0; if ((f.rods || []).includes('w')) rx0 = x0 + 1.0; }
+            if (side === 's') { ry0 = y1 - 1.0; if ((f.rods || []).includes('e')) rx1 = x1 - 1.0; }
+            boxRect(fx, rx0, ry0, rx1, ry1, 5.55, 5.62, M.trim);
+            const alongY = side === 'w' || side === 'e';
+            const rx = side === 'w' ? x0 + 0.85 : side === 'e' ? x1 - 0.85 : 0;
+            const ry = side === 'n' ? y0 + 0.85 : side === 's' ? y1 - 0.85 : 0;
+            const span = alongY ? ry1 - ry0 : rx1 - rx0;
+            const rod = mesh(new T.CylinderGeometry(0.04, 0.04, span, 8), M.chrome, false);
+            rod.rotation[alongY ? 'x' : 'z'] = Math.PI / 2;
+            rod.position.set(alongY ? rx - (side === 'w' ? 0.35 : -0.35) : (rx0 + rx1) / 2, 5.3, alongY ? (ry0 + ry1) / 2 : ry - (side === 'n' ? 0.35 : -0.35));
+            fx.add(rod);
+            const n = Math.floor(span / 0.32);
+            for (let k = 0; k < n; k++) {
+              const s = (alongY ? ry0 : rx0) + 0.2 + k * ((span - 0.4) / Math.max(n - 1, 1));
+              const mat = M.clothes[(k * 7 + si * 3) % M.clothes.length];
+              const hgt = 2.2 + ((k * 13 + si) % 5) * 0.25;
+              const cxk = alongY ? rod.position.x : s, cyk = alongY ? s : rod.position.z;
+              if (alongY) boxRect(fx, cxk - 0.8, cyk - 0.04, cxk + 0.8, cyk + 0.04, 5.25 - hgt, 5.25, mat, false);
+              else boxRect(fx, cxk - 0.04, cyk - 0.8, cxk + 0.04, cyk + 0.8, 5.25 - hgt, 5.25, mat, false);
+            }
+          });
+          break;
+        }
+        case 'shelves': {
+          [0.4, 1.9, 3.4, 4.9, 6.2].forEach((z) => boxRect(fx, x0, y0, x1, y1, z, z + 0.06, M.wire, false));
+          break;
+        }
+        case 'washer':
+        case 'dryer': {
+          const w = 2.3, d = 2.3;
+          const rr = [f.x, f.y, f.x + w, f.y + d];
+          boxRect(fx, rr[0] + 0.04, rr[1] + 0.04, rr[2] - 0.04, rr[3] - 0.04, 0, 3.1, M.appliance);
+          const fd = FACING[f.facing];
+          const cx = f.x + w / 2 + fd[0] * (w / 2 + 0.01), cy = f.y + d / 2 + fd[1] * (d / 2 + 0.01);
+          const door = mesh(new T.TorusGeometry(0.62, 0.08, 12, 40), M.darkSteel, false);
+          door.position.set(cx, 1.55, cy);
+          door.rotation.y = -Math.atan2(fd[1], fd[0]) + Math.PI / 2;
+          fx.add(door);
+          const glass = new T.Mesh(new T.CircleGeometry(0.56, 32), f.type === 'washer' ? M.blackGlass : M.darkSteel);
+          glass.position.copy(door.position);
+          glass.rotation.y = door.rotation.y;
+          fx.add(glass);
+          frontPanel(fx, rr, f.facing, 0.08, 0.92, 2.75, 3.0, M.darkSteel, 0.01, 0.03);
+          blocker(rr[0], rr[1], rr[2], rr[3]);
+          break;
+        }
+      }
+    });
+
+    /* ---------- balcony railings ---------- */
+    (plan.railings || []).forEach((rl) => {
+      const dx = rl.b[0] - rl.a[0], dy = rl.b[1] - rl.a[1];
+      const len = Math.hypot(dx, dy);
+      const rot = -Math.atan2(dy, dx);
+      const mid = [(rl.a[0] + rl.b[0]) / 2, (rl.a[1] + rl.b[1]) / 2];
+      [[3.45, 0.14], [0.3, 0.08]].forEach(([z, s]) => {
+        const m = mesh(new T.BoxGeometry(len, s, s), M.rail);
+        m.position.set(mid[0], z, mid[1]);
+        m.rotation.y = rot;
+        fx.add(m);
+      });
+      const n = Math.floor(len / 0.33);
+      const inst = new T.InstancedMesh(new T.BoxGeometry(0.04, 3.15, 0.04), M.rail, n + 1);
+      inst.castShadow = true;
+      const mtx = new T.Matrix4();
+      for (let i = 0; i <= n; i++) {
+        const k = i / n;
+        mtx.makeTranslation(rl.a[0] + dx * k, 1.875, rl.a[1] + dy * k);
+        inst.setMatrixAt(i, mtx);
+      }
+      fx.add(inst);
+      colliders.push({ kind: 'seg', ax: rl.a[0], ay: rl.a[1], bx: rl.b[0], by: rl.b[1], r: 0.1 });
+    });
+
+    return { root, ceiling, doors, clickables, colliders, lights };
+  };
+
+  /* ---------- surroundings: lawn, breezeway, palms ---------- */
+  window.buildSurroundings = function (plan, M) {
+    const g = new T.Group();
+    const rnd = (() => { let s = 99; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+    const canvasTex = (w, h, draw, rx = 1, ry = 1) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      draw(c.getContext('2d'), w, h);
+      const t = new T.CanvasTexture(c);
+      t.encoding = T.sRGBEncoding;
+      t.wrapS = t.wrapT = T.RepeatWrapping;
+      t.repeat.set(rx, ry);
+      t.anisotropy = 8;
+      return t;
+    };
+
+    const ground = mesh(new T.PlaneGeometry(600, 600), M.grass, false, true);
+    ground.material.map.repeat.set(600 / 6, 600 / 6);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(20, -0.8, 17);
+    g.add(ground);
+
+    const xs = plan.outline.map((p) => p[0]), ys = plan.outline.map((p) => p[1]);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    boxRect(g, minX - 0.33, maxY + 0.34, maxX + 0.33, maxY + 6.5, -0.8, -0.02, M.slab, false).receiveShadow = true;
+
+    /* palms with feathered fronds */
+    const frondTex = canvasTex(128, 512, (c, w, h) => {
+      c.clearRect(0, 0, w, h);
+      c.strokeStyle = '#6b7a3a';
+      c.lineWidth = 5;
+      c.beginPath(); c.moveTo(w / 2, h); c.lineTo(w / 2, 6); c.stroke();
+      for (let y = h - 10; y > 10; y -= 7) {
+        const k = y / h;
+        const len = (w / 2 - 4) * Math.sin(Math.PI * Math.min(1, 1.15 - k * 0.9)) * 0.98;
+        const shade = 70 + Math.floor(rnd() * 40);
+        c.strokeStyle = `rgb(${shade - 25},${shade + 45},${shade - 30})`;
+        c.lineWidth = 3;
+        [-1, 1].forEach((sd) => {
+          c.beginPath();
+          c.moveTo(w / 2, y);
+          c.quadraticCurveTo(w / 2 + sd * len * 0.6, y - 6, w / 2 + sd * len, y + 14);
+          c.stroke();
+        });
+      }
+    });
+    const trunkTex = canvasTex(64, 256, (c, w, h) => {
+      c.fillStyle = '#8d7a62';
+      c.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 9) {
+        c.fillStyle = `rgba(60,48,36,${0.35 + rnd() * 0.25})`;
+        c.fillRect(0, y, w, 2 + rnd() * 2);
+      }
+    }, 3, 6);
+    const frondMat = new T.MeshStandardMaterial({ map: frondTex, alphaTest: 0.45, side: T.DoubleSide, roughness: 0.8 });
+    const trunkMat = new T.MeshStandardMaterial({ map: trunkTex, roughness: 0.95 });
+    const frondGeo = (() => {
+      const geo = new T.PlaneGeometry(2.4, 8.5, 1, 12);
+      geo.translate(0, 4.25, 0);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i), k = y / 8.5;
+        pos.setZ(i, -k * k * 3.2);
+        pos.setX(i, pos.getX(i) * (1 - k * 0.55));
+      }
+      geo.computeVertexNormals();
+      return geo;
+    })();
+
+    function palm(x, y, hgt, lean, seed) {
+      const p = new T.Group();
+      const pts = [];
+      for (let i = 0; i <= 8; i++) {
+        const k = i / 8;
+        pts.push(new T.Vector3(Math.sin(seed) * lean * k * k, k * hgt, Math.cos(seed) * lean * k * k));
+      }
+      const trunk = mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 20, 0.42, 10, false), trunkMat, true, false);
+      p.add(trunk);
+      const top = pts[pts.length - 1];
+      const crown = new T.Group();
+      crown.position.copy(top);
+      for (let i = 0; i < 14; i++) {
+        const f = mesh(frondGeo, frondMat, true, false);
+        const holder = new T.Group();
+        holder.rotation.y = (i / 14) * Math.PI * 2 + seed;
+        f.rotation.x = -(0.55 + (i % 3) * 0.22);
+        holder.add(f);
+        crown.add(holder);
+      }
+      p.add(crown);
+      p.position.set(x, -0.8, y);
+      g.add(p);
+    }
+    [[-16, 2, 21, 2.5], [-18, 22, 25, 2], [6, -17, 23, 3], [36, -16, 26, 2.5], [56, 6, 22, 2], [57, 28, 25, 3], [26, 52, 23, 2], [-12, 48, 20, 2.5], [-30, -22, 27, 3], [70, -20, 24, 2]]
+      .forEach(([x, y, h, l], i) => palm(x, y, h, l, i * 1.7 + 0.4));
+
+    /* hedges along the outside walls */
+    const leafTex = canvasTex(256, 256, (c, w, h) => {
+      c.fillStyle = '#3f5f34';
+      c.fillRect(0, 0, w, h);
+      for (let i = 0; i < 4200; i++) {
+        const v = 40 + Math.floor(rnd() * 60);
+        c.fillStyle = `rgba(${v - 10},${v + 50},${v - 20},0.9)`;
+        c.beginPath();
+        c.ellipse(rnd() * w, rnd() * h, 2 + rnd() * 3, 1 + rnd() * 2, rnd() * Math.PI, 0, Math.PI * 2);
+        c.fill();
+      }
+    }, 2, 1);
+    const hedgeMat = new T.MeshStandardMaterial({ map: leafTex, roughness: 0.9 });
+    const hedge = (x0, y0, x1, y1) => {
+      const w = Math.abs(x1 - x0), d = Math.abs(y1 - y0), h = 2.6;
+      const geo = new T.CapsuleGeometry(Math.min(w, d) / 2, Math.max(w, d) - Math.min(w, d), 6, 12);
+      const m = mesh(geo, hedgeMat, true, true);
+      m.rotation.z = Math.PI / 2;
+      if (d > w) m.rotation.y = Math.PI / 2;
+      m.scale.set(h / Math.min(w, d), 1, 1);
+      m.position.set((x0 + x1) / 2, -0.8 + h / 2 - 0.3, (y0 + y1) / 2);
+      g.add(m);
+    };
+    hedge(minX - 4.5, minY + 2, minX - 1.5, maxY - 2);
+    hedge(maxX + 1.5, minY + 10, maxX + 4.5, maxY - 2);
+    hedge(minX + 1, minY - 4.5, 13.5, minY - 1.5);
+
+    /* shade trees */
+    const canopyMat = new T.MeshStandardMaterial({ map: leafTex, roughness: 0.92, color: 0xbfd0b0 });
+    const barkMat = new T.MeshStandardMaterial({ color: 0x5b4a3a, roughness: 1 });
+    function shadeTree(x, y, s) {
+      const t = new T.Group();
+      const trunk = mesh(new T.CylinderGeometry(0.5 * s, 0.75 * s, 9 * s, 8), barkMat, true, false);
+      trunk.position.y = 4.5 * s;
+      t.add(trunk);
+      for (let i = 0; i < 6; i++) {
+        const b = mesh(new T.IcosahedronGeometry((4 + rnd() * 2.5) * s, 1), canopyMat, true, false);
+        b.position.set((rnd() - 0.5) * 7 * s, (10 + rnd() * 4) * s, (rnd() - 0.5) * 7 * s);
+        t.add(b);
+      }
+      t.position.set(x, -0.8, y);
+      g.add(t);
+    }
+    [[-42, 10, 1.2], [-38, 44, 1], [84, 40, 1.3], [20, -46, 1.1], [92, -10, 1]].forEach(([x, y, s]) => shadeTree(x, y, s));
+
+    /* neighboring apartment buildings */
+    const facade = canvasTex(512, 512, (c, w, h) => {
+      c.fillStyle = '#e9e2d4';
+      c.fillRect(0, 0, w, h);
+      const floors = 4, bays = 5, fh = h / floors, bw = w / bays;
+      for (let f = 0; f < floors; f++) {
+        c.fillStyle = 'rgba(120,110,95,0.25)';
+        c.fillRect(0, f * fh + fh - 6, w, 6);
+        for (let b = 0; b < bays; b++) {
+          const x = b * bw + bw * 0.18, y = f * fh + fh * 0.22, ww = bw * 0.64, hh = fh * 0.56;
+          c.fillStyle = '#f7f4ec';
+          c.fillRect(x - 4, y - 4, ww + 8, hh + 8);
+          const grd = c.createLinearGradient(0, y, 0, y + hh);
+          grd.addColorStop(0, '#4d6475');
+          grd.addColorStop(1, '#2c3a45');
+          c.fillStyle = grd;
+          c.fillRect(x, y, ww, hh);
+          c.fillStyle = 'rgba(255,255,255,0.12)';
+          c.fillRect(x, y, ww * 0.35, hh);
+          c.strokeStyle = '#3a3f42';
+          c.lineWidth = 2;
+          for (let r = 0; r <= 8; r++) {
+            c.beginPath();
+            c.moveTo(x + (ww / 8) * r, y + hh * 0.62);
+            c.lineTo(x + (ww / 8) * r, y + hh);
+            c.stroke();
+          }
+          c.beginPath(); c.moveTo(x, y + hh * 0.62); c.lineTo(x + ww, y + hh * 0.62); c.stroke();
+        }
+      }
+    });
+    const roofMat = new T.MeshStandardMaterial({ color: 0xd8d2c6, roughness: 0.9 });
+    function building(x, y, w, d, h, rot) {
+      const tex = facade.clone();
+      tex.needsUpdate = true;
+      tex.repeat.set(w / 50, h / 40);
+      const side = new T.MeshStandardMaterial({ map: tex, roughness: 0.85 });
+      const b = mesh(new T.BoxGeometry(w, h, d), [side, side, roofMat, roofMat, side, side], false, true);
+      b.position.set(x, -0.8 + h / 2, y);
+      b.rotation.y = rot;
+      g.add(b);
+      const parapet = mesh(new T.BoxGeometry(w + 1, 2, d + 1), roofMat, false, false);
+      parapet.position.set(x, -0.8 + h + 1, y);
+      parapet.rotation.y = rot;
+      g.add(parapet);
+    }
+    [[-70, -55, 110, 46, 40, 0.15], [55, -95, 120, 50, 50, -0.05], [140, 15, 50, 120, 40, 0], [-110, 55, 50, 100, 30, 0.1], [40, 120, 130, 50, 40, 0.05], [-60, 140, 80, 50, 50, -0.2]]
+      .forEach((a) => building(...a));
+    return g;
+  };
+})();

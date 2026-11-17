@@ -1,0 +1,25 @@
+# dependencies and build output
+node_modules/
+dist/
+.vite/
+
+# deploy and secrets
+.vercel/
+.env
+.env.*
+!.env.example
+
+# test output
+test-results/
+playwright-report/
+tests/shots/
+
+# local editor and assistant tooling
+.claude/
+.cursor/
+.vscode/
+*.local
+
+# OS
+Thumbs.db
+.DS_Store
