@@ -1,15 +1,25 @@
-/* Furniture in the scene: keeps one 3D object per placed piece in step with the store, draws
-   the selection footprint and clearance guides, and handles dragging and placing. */
+/* Furniture in the scene: keeps one 3D object per placed piece in step with the store, sets
+   small things down on whatever is under them, draws the selection footprint, clearance
+   guides and rotate handle, and handles hovering, dragging, turning and placing. */
 import * as T from 'three';
 import { FURNITURE } from './furniture.js';
-import { actions, currentEntries, getState, selectedEntry, store } from '../store';
+import { actions, currentEntries, currentPlan, getState, selectedEntry, store } from '../store';
+import type { AppState } from '../store';
 import { buildKey, placementOf, specFor } from '../model/catalog';
-import { alignTo, clearances, footprint, furnitureColliders, obstacles, SNAP, snapFlush, snapToGrid, snapToWall } from '../model/layout';
-import type { Collider, Guide } from '../model/layout';
-import type { Entry, Mode } from '../model/types';
+import type { Catalog } from '../model/catalog';
+import { rotFacing } from '../model/geometry';
+import {
+  alignTo, clearances, footprint, furnitureColliders, obstacles, planSurfaces, restingHeight, ridersOf,
+  SNAP, snapFlush, snapToGrid, snapToWall, surfaces, wrapRot
+} from '../model/layout';
+import type { Collider, Guide, Surface } from '../model/layout';
+import type { Entry, Mode, Placement as Where, Spec } from '../model/types';
 import { fmt, uid } from '../model/units';
 
 export interface PointerLike { clientX: number; clientY: number; altKey?: boolean }
+
+/** The sounds the furniture tools ask for. The engine decides how (and whether) they play. */
+export type Cue = 'pick' | 'drop' | 'place' | 'rotate' | 'swap' | 'remove' | 'undo' | 'snap' | 'warn';
 
 export interface PlacementHost {
   scene: T.Scene;
@@ -17,22 +27,52 @@ export interface PlacementHost {
   labelLayer: HTMLElement;
   ray: T.Raycaster;
   setRay(e: PointerLike): void;
-  floorPoint(e: PointerLike): T.Vector3 | null;
+  /** Where the pointer's ray meets a level plane at `height` feet (the floor by default). */
+  floorPoint(e: PointerLike, height?: number): T.Vector3 | null;
   invalidate(): void;
   getMode(): Mode;
   wallColliders(): Collider[];
   viewCenter(): [number, number];
+  cue(name: Cue): void;
   signal: AbortSignal;
 }
 
 export type Placement = ReturnType<typeof createPlacement>;
 
+/** How far a piece rises while it is carried, in feet, by where it lives. */
+const LIFT: Partial<Record<Where, number>> = { floor: 0.3, surface: 0.22, rug: 0.06 };
+/** Stiffness of the settle; higher lands faster. */
+const SPRING = 20;
+const HANDLE_PX = 13;
+
+type BuildSpec = Spec & { ceilingIn?: number };
+
+interface Shown {
+  obj: T.Object3D;
+  key: string;
+  where: Where;
+  /** feet off the floor the piece rests at, and the height it is drawn at right now */
+  rest: number;
+  y: number;
+  vy: number;
+  falling: boolean;
+  fx: { kind: 'pop' | 'squash'; t0: number } | null;
+}
+
+interface Drag { kind: 'move' | 'rotate'; id: string; ox: number; oy: number; riders: string[]; copy: boolean }
+
 export function createPlacement(host: PlacementHost) {
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const group = new T.Group();
   host.scene.add(group);
-  const objs = new Map<string, { obj: T.Object3D; key: string }>();
-  const pops = new Map<string, number>();
-  let drag: { id: string; ox: number; oy: number } | null = null;
+  const objs = new Map<string, Shown>();
+  let drag: Drag | null = null;
+  // pieces being carried right now (the dragged one and whatever rests on it)
+  let lifting = new Set<string>();
+  let hovered: string | null = null;
+  let lastSig = '';
+  // the ghost's height when it was put down, so the real piece can land from there
+  let lastGhost: { id: string; y: number; t: number } | null = null;
 
   const accent = new T.Color(0x0d6b67), warn = new T.Color(0xd4573d);
   const okTint = new T.Color(0x0d6b67), badTint = new T.Color(0xb3321f);
@@ -55,6 +95,53 @@ export function createPlacement(host: PlacementHost) {
     return { el, at: new T.Vector3() };
   });
 
+  /* ---------- rotate handle: a knob in front of the selected piece ---------- */
+  const knobTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.arc(64, 64, 58, 0, Math.PI * 2);
+    g.fill();
+    g.lineWidth = 8;
+    g.strokeStyle = '#0d6b67';
+    g.stroke();
+    // a curved arrow
+    const a0 = -Math.PI * 0.2, a1 = Math.PI * 1.25, r = 29;
+    g.lineWidth = 9;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.arc(64, 64, r, a0, a1);
+    g.stroke();
+    const ex = 64 + Math.cos(a1) * r, ey = 64 + Math.sin(a1) * r;
+    const tx = -Math.sin(a1), ty = Math.cos(a1), nx = Math.cos(a1), ny = Math.sin(a1);
+    g.fillStyle = '#0d6b67';
+    g.beginPath();
+    g.moveTo(ex + tx * 15, ey + ty * 15);
+    g.lineTo(ex + nx * 13 - tx * 3, ey + ny * 13 - ty * 3);
+    g.lineTo(ex - nx * 13 - tx * 3, ey - ny * 13 - ty * 3);
+    g.closePath();
+    g.fill();
+    const t = new T.CanvasTexture(c);
+    t.colorSpace = T.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  })();
+  const knobMat = new T.MeshBasicMaterial({ map: knobTex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+  const stemMat = new T.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.85, depthTest: false, depthWrite: false, toneMapped: false });
+  const knob = new T.Mesh(new T.CircleGeometry(1, 40), knobMat);
+  knob.rotation.x = -Math.PI / 2;
+  knob.renderOrder = 1001;
+  const stem = new T.Mesh(new T.BoxGeometry(1, 0.001, 1), stemMat);
+  stem.renderOrder = 1000;
+  const handle = new T.Group();
+  handle.add(stem, knob);
+  handle.visible = false;
+  host.scene.add(handle);
+  // the piece the handle belongs to, and where
+  let handleAt: { uid: string; x: number; y: number; rot: number; d: number; rest: number } | null = null;
+
   const eachMesh = (o: T.Object3D, fn: (m: T.Mesh) => void) => o.traverse((c) => { if ((c as T.Mesh).isMesh) fn(c as T.Mesh); });
   const empty = (g: T.Group) => {
     g.children.slice().forEach((c) => {
@@ -63,6 +150,18 @@ export function createPlacement(host: PlacementHost) {
       if (geo) geo.dispose();
     });
   };
+
+  /* ---------- heights ---------- */
+  const topsFor = (s: AppState): Surface[] => surfaces(currentEntries(s), s.items, planSurfaces(currentPlan(s)));
+
+  const liftFor = (id: string, where: Where): number =>
+    reduceMotion || !(lifting.has(id) || id === getState().placing?.uid) ? 0 : LIFT[where] ?? 0;
+
+  /** The spec a model is built from: hanging lights also need the room's ceiling height. */
+  function buildSpec(entry: Entry, items: Catalog, ceilingFt: number): BuildSpec {
+    const spec = specFor(entry, items);
+    return placementOf(spec) === 'ceiling' ? { ...spec, ceilingIn: ceilingFt * 12 } : spec;
+  }
 
   /* ---------- objects ---------- */
   // A piece being placed is see-through and casts no shadow until it is put down.
@@ -92,44 +191,61 @@ export function createPlacement(host: PlacementHost) {
     if (!o) return;
     group.remove(o.obj);
     const ghost = o.key.endsWith('|ghost');
+    if (ghost) lastGhost = { id, y: o.y, t: performance.now() };
     eachMesh(o.obj, (c) => {
       c.geometry.dispose();
       if (ghost) (c.material as T.Material).dispose();
     });
     objs.delete(id);
+    if (hovered === id) hovered = null;
   }
 
   function sync(): void {
     const s = getState();
+    const plan = currentPlan(s);
+    const tops = topsFor(s);
     const want = new Map<string, { entry: Entry; ghost: boolean }>();
     currentEntries(s).forEach((e) => want.set(e.uid, { entry: e, ghost: false }));
     if (s.placing) want.set(s.placing.uid, { entry: s.placing, ghost: true });
     for (const id of [...objs.keys()]) if (!want.has(id)) drop(id);
     want.forEach(({ entry, ghost }, id) => {
-      const spec = specFor(entry, s.items);
-      const key = buildKey(spec) + (ghost ? '|ghost' : '');
+      const spec = buildSpec(entry, s.items, plan.ceiling);
+      const where = placementOf(spec);
+      const key = buildKey(spec) + (spec.ceilingIn ? `|c${spec.ceilingIn}` : '') + (ghost ? '|ghost' : '');
+      const rest = restingHeight(entry, s.items, tops);
       let o = objs.get(id);
       if (!o || o.key !== key) {
+        const prev = o;
+        // putting a piece down turns its ghost into the real thing over two store updates
+        const fromGhost = !prev && !ghost && lastGhost && lastGhost.id === id && performance.now() - lastGhost.t < 1000 ? lastGhost.y : null;
+        if (fromGhost != null) lastGhost = null;
         drop(id);
         const obj = FURNITURE.build(spec);
         obj.userData.uid = id;
         if (ghost) ghostify(obj);
         group.add(obj);
-        o = { obj, key };
+        const y = prev ? prev.y : fromGhost ?? rest + liftFor(id, where);
+        o = { obj, key, where, rest, y, vy: prev ? prev.vy : 0, falling: fromGhost != null, fx: null };
+        // a piece that turned into another model or color gives a small bounce
+        if (prev && !ghost && !prev.key.endsWith('|ghost') && !reduceMotion) o.fx = { kind: 'pop', t0: performance.now() };
         objs.set(id, o);
       }
-      o.obj.position.set(entry.x, 0, entry.y);
+      o.where = where;
+      o.rest = rest;
+      o.obj.position.set(entry.x, o.y, entry.y);
       o.obj.rotation.y = (entry.rot * Math.PI) / 180;
     });
     host.invalidate();
     drawSelection();
   }
 
-  /* ---------- selection footprint and clearance guides ---------- */
+  /* ---------- selection footprint, clearance guides, rotate handle ---------- */
   function drawSelection(): void {
     empty(sel);
     empty(guides);
     labels.forEach((l) => (l.el.hidden = true));
+    handleAt = null;
+    handle.visible = false;
     const s = getState();
     const entry = selectedEntry(s);
     if (!entry || host.getMode() === 'walk') {
@@ -137,6 +253,9 @@ export function createPlacement(host: PlacementHost) {
       actions.setOverlap(false);
       return;
     }
+    const spec = specFor(entry, s.items);
+    const where = placementOf(spec);
+    const rest = restingHeight(entry, s.items, topsFor(s));
     const { w, d } = footprint(entry, s.items);
     const { b, cx, cy, c } = clearances(entry, s.items, obstacles(entry, currentEntries(s), s.items, host.wallColliders()));
     const color = c.overlap ? warn : accent;
@@ -150,82 +269,129 @@ export function createPlacement(host: PlacementHost) {
     fill.rotation.x = -Math.PI / 2;
     fill.renderOrder = 997;
     sel.add(loop, fill);
-    sel.position.set(entry.x, 0.05, entry.y);
+    // the footprint marks where the piece rests (or will land), even while it is lifted
+    sel.position.set(entry.x, rest + 0.05, entry.y);
     sel.rotation.y = (entry.rot * Math.PI) / 180;
     sel.visible = true;
 
-    const seg = (x0: number, z0: number, x1: number, z1: number) => {
+    const seg = (x0: number, z0: number, x1: number, z1: number, y: number) => {
       const len = Math.hypot(x1 - x0, z1 - z0);
       if (len < 0.01) return;
       const m = new T.Mesh(new T.BoxGeometry(len, 0.02, 0.06), lineMat);
-      m.position.set((x0 + x1) / 2, 0.14, (z0 + z1) / 2);
+      m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
       m.rotation.y = -Math.atan2(z1 - z0, x1 - x0);
       m.renderOrder = 999;
       guides.add(m);
     };
-    const runs: ['e' | 'w' | 's' | 'n', number, number, number, number][] = [
-      ['e', b.x1, cy, b.x1 + c.e, cy],
-      ['w', b.x0, cy, b.x0 - c.w, cy],
-      ['s', cx, b.y1, cx, b.y1 + c.s],
-      ['n', cx, b.y0, cx, b.y0 - c.n]
-    ];
-    runs.forEach(([k, x0, z0, x1, z1], i) => {
-      const dist = c[k];
-      if (!isFinite(dist) || dist < 1 / 24 || dist > 30) return;
-      seg(x0, z0, x1, z1);
-      if (k === 'e' || k === 'w') seg(x1, z1 - 0.25, x1, z1 + 0.25);
-      else seg(x1 - 0.25, z1, x1 + 0.25, z1);
-      labels[i].el.textContent = fmt(dist);
-      labels[i].el.hidden = false;
-      labels[i].at.set((x0 + x1) / 2, 0.15, (z0 + z1) / 2);
-    });
+    // distances to walls and furniture, along the floor; not for things on a tabletop
+    if (where !== 'surface') {
+      const runs: ['e' | 'w' | 's' | 'n', number, number, number, number][] = [
+        ['e', b.x1, cy, b.x1 + c.e, cy],
+        ['w', b.x0, cy, b.x0 - c.w, cy],
+        ['s', cx, b.y1, cx, b.y1 + c.s],
+        ['n', cx, b.y0, cx, b.y0 - c.n]
+      ];
+      runs.forEach(([k, x0, z0, x1, z1], i) => {
+        const dist = c[k];
+        if (!isFinite(dist) || dist < 1 / 24 || dist > 30) return;
+        seg(x0, z0, x1, z1, 0.14);
+        if (k === 'e' || k === 'w') seg(x1, z1 - 0.25, x1, z1 + 0.25, 0.14);
+        else seg(x1 - 0.25, z1, x1 + 0.25, z1, 0.14);
+        labels[i].el.textContent = fmt(dist);
+        labels[i].el.hidden = false;
+        labels[i].at.set((x0 + x1) / 2, 0.15, (z0 + z1) / 2);
+      });
+    }
     // lines showing what the piece has lined up with while it is being moved
     aligned.forEach((gd) => {
       const len = gd.to - gd.from;
       const m = new T.Mesh(new T.BoxGeometry(gd.axis === 'x' ? 0.04 : len, 0.02, gd.axis === 'x' ? len : 0.04), alignMat);
-      m.position.set(gd.axis === 'x' ? gd.at : (gd.from + gd.to) / 2, 0.16, gd.axis === 'x' ? (gd.from + gd.to) / 2 : gd.at);
+      m.position.set(gd.axis === 'x' ? gd.at : (gd.from + gd.to) / 2, rest + 0.16, gd.axis === 'x' ? (gd.from + gd.to) / 2 : gd.at);
       m.renderOrder = 999;
       guides.add(m);
     });
+    // wall pieces always face out from their wall, so only the rest get a rotate handle
+    if (!s.placing && where !== 'wall') {
+      handleAt = { uid: entry.uid, x: entry.x, y: entry.y, rot: entry.rot, d, rest };
+      handle.visible = true;
+    }
     actions.setOverlap(c.overlap);
     if (s.placing) tintGhost(c.overlap);
     host.invalidate();
   }
 
   const unsubscribe = store.subscribe((s, prev) => {
-    if (currentEntries(s) !== currentEntries(prev) || s.placing !== prev.placing || s.items !== prev.items) sync();
+    if (currentEntries(s) !== currentEntries(prev) || s.placing !== prev.placing || s.items !== prev.items || s.planId !== prev.planId) sync();
     else if (s.selected !== prev.selected || s.mode !== prev.mode) drawSelection();
   });
 
-  /* ---------- snapping ---------- */
+  /* ---------- aiming and snapping ---------- */
+  /**
+   * Where the pointer points for a piece: the floor for most things, the top it would land on
+   * for tabletop pieces, and their own height for things on walls or hanging from the ceiling.
+   */
+  function aim(e: PointerLike, entry: Entry): T.Vector3 | null {
+    const s = getState();
+    const spec = specFor(entry, s.items);
+    const where = placementOf(spec);
+    if (where === 'wall' || where === 'ceiling') return host.floorPoint(e, (spec.elev ?? 0) / 12);
+    const p = host.floorPoint(e, 0);
+    if (where !== 'surface' || !p) return p;
+    // The ray comes down from above, so the first top it meets is the highest one it passes
+    // through: try each top height from the highest down, and fall back to the floor.
+    const tops = topsFor(s);
+    const at = (q: T.Vector3) => restingHeight({ ...entry, x: q.x, y: q.z }, s.items, tops);
+    const heights = [...new Set(tops.map((t) => t.top))].sort((a, b) => b - a);
+    for (const top of heights) {
+      const q = host.floorPoint(e, top);
+      if (q && Math.abs(at(q) - top) < 1e-3) return q;
+    }
+    return p;
+  }
+
+  const guideSig = (gs: Guide[]): string => gs.map((g) => g.axis + g.at.toFixed(3)).join(',');
+
+  /** Rounds to the snap grid chosen in the toolbar, or to the inch when placing freely (Alt). */
+  const onGrid = (v: number, free = false): number => {
+    const step = free ? SNAP : Math.max(1, getState().grid) / 12;
+    return step <= SNAP ? snapToGrid(v) : Math.round(v / step) * step;
+  };
+
   // Where a piece being moved ends up. Wall pieces jump to the nearest wall and face the room;
   // the rest line up with their neighbors, and floor pieces then pull flush to anything
-  // within three inches. Holding Alt turns all of it off.
-  function snapped(entry: Entry, ev: PointerLike): { x: number; y: number; rot?: number } {
+  // within three inches. Holding Alt turns all of it off (except while Alt-dragging a copy).
+  // `sig` describes what it snapped to, so a click sounds only when that changes.
+  function snapped(entry: Entry, ev: PointerLike, skip: string[] = []): { x: number; y: number; rot?: number; sig: string } {
     aligned = [];
-    if (ev.altKey) return { x: entry.x, y: entry.y };
+    if (ev.altKey && !(drag && drag.copy)) return { x: entry.x, y: entry.y, sig: '' };
     const s = getState();
     const spec = specFor(entry, s.items);
     const where = placementOf(spec);
     if (where === 'wall') {
-      return snapToWall(entry.x, entry.y, spec.d / 12, spec.w / 24, host.wallColliders()) || { x: entry.x, y: entry.y };
+      const w = snapToWall(entry.x, entry.y, spec.d / 12, spec.w / 24, host.wallColliders());
+      return w ? { ...w, sig: 'wall' + w.rot } : { x: entry.x, y: entry.y, sig: '' };
     }
     const all = currentEntries(s);
-    const neighbors = all.filter((e) => e.uid !== entry.uid && placementOf(specFor(e, s.items)) !== 'wall');
+    const neighbors = all.filter((e) => e.uid !== entry.uid && !skip.includes(e.uid) && placementOf(specFor(e, s.items)) !== 'wall');
     const a = alignTo(footprint(entry, s.items), neighbors.map((e) => footprint(e, s.items)));
     const moved = { ...entry, x: entry.x + a.dx, y: entry.y + a.dy };
     if (where !== 'floor') {
       aligned = a.guides;
-      return { x: moved.x, y: moved.y };
+      return { x: moved.x, y: moved.y, sig: guideSig(a.guides) };
     }
     const flush = snapFlush(moved, s.items, obstacles(moved, all, s.items, host.wallColliders()));
     // a flush snap wins over alignment on the axis it moved
     aligned = a.guides.filter((g) => Math.abs(g.axis === 'x' ? flush.x - moved.x : flush.y - moved.y) < 1e-6);
-    return flush;
+    const pushed = (Math.abs(flush.x - moved.x) > 1e-6 ? 'fx' : '') + (Math.abs(flush.y - moved.y) > 1e-6 ? 'fy' : '');
+    return { x: flush.x, y: flush.y, sig: guideSig(aligned) + pushed };
+  }
+
+  function noteSnap(sig: string): void {
+    if (sig && sig !== lastSig) host.cue('snap');
+    lastSig = sig;
   }
 
   /* ---------- placing a new piece from the catalog ---------- */
-
   function beginPlacing(itemId: string, sticky: boolean): void {
     const s = getState();
     const item = s.items[itemId];
@@ -233,27 +399,30 @@ export function createPlacement(host: PlacementHost) {
     const [x, y] = host.viewCenter();
     const e: Entry = { uid: uid(), item: itemId, x, y, rot: 0 };
     if (item.sizes && item.defaultSize != null) e.size = item.defaultSize;
+    lastSig = '';
     actions.setPlacing(e, sticky);
   }
 
   function movePlacingTo(ev: PointerLike): void {
     const p = getState().placing;
     if (!p) return;
-    const pt = host.floorPoint(ev);
+    const pt = aim(ev, p);
     if (!pt) return;
-    const moved = { ...p, x: snapToGrid(pt.x), y: snapToGrid(pt.z) };
-    const at = snapped(moved, ev);
+    const free = !!ev.altKey;
+    const at = snapped({ ...p, x: onGrid(pt.x, free), y: onGrid(pt.z, free) }, ev);
+    noteSnap(at.sig);
     actions.movePlacing(at.x, at.y, at.rot);
   }
 
   function commitPlacing(): boolean {
     aligned = [];
+    lastSig = '';
     const e = actions.commitPlacing();
     if (!e) return false;
-    pops.set(e.uid, performance.now());
     const s = getState();
     const name = specFor(e, s.items).name;
     actions.toast(s.overlap ? `Placed ${name}. It overlaps something; drag it to adjust.` : `Placed ${name}`);
+    host.cue(s.overlap ? 'warn' : 'place');
     return true;
   }
 
@@ -266,23 +435,31 @@ export function createPlacement(host: PlacementHost) {
   window.addEventListener('keydown', (e) => {
     if (host.getMode() === 'walk') return;
     const target = e.target as HTMLElement | null;
-    if (target && target.closest && target.closest('input, textarea, select')) return;
+    if (target && target.closest && target.closest('input, textarea, select, [data-own-keys]')) return;
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key;
-    if (mod && (k === 'z' || k === 'Z')) {
-      if (e.shiftKey) actions.redo(); else actions.undo();
+    const s = getState();
+    if (mod && (k === 'z' || k === 'Z' || k === 'y' || k === 'Y')) {
+      const redo = k === 'y' || k === 'Y' || e.shiftKey;
+      if (redo ? s.future.length : s.past.length) host.cue('undo');
+      if (redo) actions.redo(); else actions.undo();
       e.preventDefault();
       return;
     }
-    if (mod && (k === 'y' || k === 'Y')) { actions.redo(); e.preventDefault(); return; }
-    if (mod) return;
-    const s = getState();
+    if (mod && (k === 'd' || k === 'D')) {
+      e.preventDefault();
+      if (s.selected && !s.placing && actions.duplicateSelected()) host.cue('place');
+      return;
+    }
+    if (mod || e.altKey) return;
     if (!s.selected && !s.placing) return;
     const step = e.shiftKey ? 0.5 : SNAP;
-    if (k === 'r' || k === 'R') { actions.rotateSelected(e.shiftKey ? 15 : 90); e.preventDefault(); }
-    else if (k === 'Delete' || k === 'Backspace') { actions.removeSelected(); e.preventDefault(); }
+    if (k === 'r' || k === 'R') { actions.rotateSelected(e.shiftKey ? 15 : 90); host.cue('rotate'); e.preventDefault(); }
+    else if (k === 'Delete' || k === 'Backspace') { actions.removeSelected(); host.cue('remove'); e.preventDefault(); }
     else if (k === 'Escape') { if (s.placing) actions.cancelPlacing(); else actions.select(null); }
     else if (k === 'Enter' && s.placing) { commitPlacing(); e.preventDefault(); }
+    else if (k === '[' || k === ']') { if (actions.cycleSwap(k === ']' ? 1 : -1)) host.cue('swap'); e.preventDefault(); }
+    else if ((k === 'e' || k === 'E') && !s.placing) { actions.placeAnother(); host.cue('pick'); e.preventDefault(); }
     else if (k === 'ArrowLeft') { actions.nudgeSelected(-step, 0); e.preventDefault(); }
     else if (k === 'ArrowRight') { actions.nudgeSelected(step, 0); e.preventDefault(); }
     else if (k === 'ArrowUp') { actions.nudgeSelected(0, -step); e.preventDefault(); }
@@ -292,50 +469,147 @@ export function createPlacement(host: PlacementHost) {
   /* ---------- pointer hooks (called by the engine) ---------- */
   function hitTest(e: PointerLike): string | null {
     host.setRay(e);
-    const hit = host.ray.intersectObjects(group.children, true)[0];
+    const ghost = getState().placing?.uid;
+    const targets = ghost ? group.children.filter((o) => o.userData.uid !== ghost) : group.children;
+    const hit = host.ray.intersectObjects(targets, true)[0];
     if (!hit) return null;
     let o: T.Object3D | null = hit.object;
     while (o && !o.userData.uid) o = o.parent;
     return o ? (o.userData.uid as string) : null;
   }
 
+  function onHandle(e: PointerLike): boolean {
+    if (!handle.visible || !handleAt) return false;
+    host.setRay(e);
+    return host.ray.intersectObject(knob, false).length > 0;
+  }
+
+  /** What rests on a piece right now (what it carries when it moves). */
+  function ridersNow(entry: Entry): string[] {
+    const s = getState();
+    return ridersOf(entry, currentEntries(s), s.items, planSurfaces(currentPlan(s)));
+  }
+
   sync();
+
+  // how many feet one screen pixel covers at a point, for the camera in use
+  function feetPerPixel(cam: T.Camera, at: T.Vector3, h: number): number {
+    if ((cam as T.OrthographicCamera).isOrthographicCamera) {
+      const o = cam as T.OrthographicCamera;
+      return (o.top - o.bottom) / o.zoom / h;
+    }
+    const p = cam as T.PerspectiveCamera;
+    const dist = Math.max(0.5, cam.position.distanceTo(at));
+    return (2 * dist * Math.tan((p.fov * Math.PI) / 360)) / h;
+  }
+  const knobAt = new T.Vector3();
 
   return {
     group,
+    /** The rotate knob, for tests that need to find it on screen. */
+    knob,
+    /** True while a piece is being dragged or turned. */
+    isDragging: (): boolean => !!drag,
     pointerDown(e: PointerEvent): boolean {
-      if (getState().placing) {
+      const s = getState();
+      if (s.placing) {
         movePlacingTo(e);
         commitPlacing();
         return true;
       }
+      if (onHandle(e)) {
+        const entry = currentEntries(s).find((x) => x.uid === handleAt!.uid);
+        if (!entry) return false;
+        actions.beginGesture(entry.uid);
+        drag = { kind: 'rotate', id: entry.uid, ox: 0, oy: 0, riders: ridersNow(entry), copy: false };
+        hovered = null;
+        host.cue('pick');
+        return true;
+      }
       const id = hitTest(e);
       if (!id) return false;
-      const entry = currentEntries().find((x) => x.uid === id);
-      const p = host.floorPoint(e);
-      if (!entry || !p) return false;
+      let entry = currentEntries(s).find((x) => x.uid === id);
+      if (!entry) return false;
+      const p = aim(e, entry);
+      if (!p) return false;
       actions.select(id);
-      actions.beginGesture();
-      drag = { id, ox: p.x - entry.x, oy: p.z - entry.y };
+      actions.beginGesture(id);
+      let riders = ridersNow(entry);
+      let copy = false;
+      // Alt-drag leaves the original where it was and drags a copy (inside the same undo step)
+      if (e.altKey) {
+        const c = actions.duplicateSelected(true);
+        if (c) { entry = c; riders = []; copy = true; }
+      }
+      drag = { kind: 'move', id: entry.uid, ox: p.x - entry.x, oy: p.z - entry.y, riders, copy };
+      lifting = new Set([entry.uid, ...riders]);
+      lastSig = '';
+      hovered = null;
+      host.cue('pick');
       return true;
     },
     pointerMove(e: PointerEvent): boolean {
       if (!drag) return false;
-      const p = host.floorPoint(e);
-      const entry = currentEntries().find((x) => x.uid === drag!.id);
-      if (!p || !entry) return true;
-      const moved = { ...entry, x: snapToGrid(p.x - drag.ox), y: snapToGrid(p.z - drag.oy) };
-      const at = snapped(moved, e);
-      actions.moveEntry(drag.id, at.x, at.y, at.rot);
+      const d = drag;
+      const s = getState();
+      const entry = currentEntries(s).find((x) => x.uid === d.id);
+      if (!entry) return true;
+      if (d.kind === 'rotate') {
+        const p = host.floorPoint(e, restingHeight(entry, s.items, topsFor(s)));
+        if (!p) return true;
+        const dx = p.x - entry.x, dy = p.z - entry.y;
+        if (Math.hypot(dx, dy) < 0.1) return true;
+        // the front turns to face the pointer, in 15 degree steps (1 degree with Alt)
+        const step = e.altKey ? 1 : 15;
+        const rot = wrapRot(Math.round(rotFacing(dx, dy) / step) * step);
+        if (Math.abs(wrapRot(rot - entry.rot)) > 1e-6) {
+          actions.moveEntry(entry.uid, entry.x, entry.y, rot, d.riders);
+          host.cue('rotate');
+        }
+        return true;
+      }
+      const p = aim(e, entry);
+      if (!p) return true;
+      const free = e.altKey && !d.copy;
+      const at = snapped({ ...entry, x: onGrid(p.x - d.ox, free), y: onGrid(p.z - d.oy, free) }, e, d.riders);
+      noteSnap(at.sig);
+      actions.moveEntry(d.id, at.x, at.y, at.rot, d.riders);
       return true;
     },
     pointerUp(): boolean {
       if (!drag) return false;
+      const d = drag;
       drag = null;
       aligned = [];
+      lastSig = '';
+      lifting.forEach((id) => { const o = objs.get(id); if (o) o.falling = true; });
+      lifting = new Set();
       actions.endGesture();
       drawSelection();
+      if (d.kind === 'move') host.cue(getState().overlap ? 'warn' : 'drop');
       return true;
+    },
+    /** Hover feedback: what is under the pointer ('handle', 'piece' or nothing). Pass null when the pointer leaves. */
+    hover(e: PointerLike | null): 'handle' | 'piece' | null {
+      let next: string | null = null;
+      let kind: 'handle' | 'piece' | null = null;
+      if (e && !drag && !getState().placing && host.getMode() !== 'walk') {
+        if (onHandle(e)) kind = 'handle';
+        else {
+          next = hitTest(e);
+          if (next) kind = 'piece';
+        }
+      }
+      hovered = next;
+      return kind;
+    },
+    /** Objects to outline: the selected piece, and the one under the pointer. */
+    highlights(): { selected: T.Object3D[]; hover: T.Object3D[] } {
+      const s = getState();
+      if (host.getMode() === 'walk' || s.placing) return { selected: [], hover: [] };
+      const picked = s.selected ? objs.get(s.selected)?.obj : undefined;
+      const over = hovered && hovered !== s.selected ? objs.get(hovered)?.obj : undefined;
+      return { selected: picked ? [picked] : [], hover: over ? [over] : [] };
     },
     deselect(): void {
       if (getState().selected) actions.select(null);
@@ -347,19 +621,61 @@ export function createPlacement(host: PlacementHost) {
     },
     /** Redraw the guides after the walls change. */
     refresh: drawSelection,
-    update(cam: T.Camera, w: number, h: number): void {
-      if (pops.size) {
-        const now = performance.now();
-        pops.forEach((t0, id) => {
-          const o = objs.get(id);
-          const k = (now - t0) / 380;
-          if (!o || k >= 1) {
-            if (o) o.obj.scale.setScalar(1);
-            pops.delete(id);
-          } else o.obj.scale.setScalar(1 + 0.07 * Math.sin(k * Math.PI) * (1 - k * 0.5));
-          host.invalidate();
-        });
+    update(cam: T.Camera, w: number, h: number, dt: number): void {
+      const now = performance.now();
+      let moved = false;
+      objs.forEach((o, id) => {
+        const target = o.rest + liftFor(id, o.where);
+        if (reduceMotion || (Math.abs(o.y - target) < 1e-4 && Math.abs(o.vy) < 1e-4)) {
+          o.y = target;
+          o.vy = 0;
+        } else {
+          // critically damped spring: quick, smooth, no overshoot through the floor
+          const x = o.y - target, ex = Math.exp(-SPRING * dt), k = (o.vy + SPRING * x) * dt;
+          o.y = target + (x + k) * ex;
+          o.vy = (o.vy - SPRING * k) * ex;
+        }
+        if (o.falling && Math.abs(o.y - target) < 0.02) {
+          o.falling = false;
+          if (!reduceMotion && o.where !== 'wall' && o.where !== 'ceiling') o.fx = { kind: 'squash', t0: now };
+        }
+        if (o.obj.position.y !== o.y) {
+          o.obj.position.y = o.y;
+          moved = true;
+        }
+        if (o.fx) {
+          const t = (now - o.fx.t0) / (o.fx.kind === 'pop' ? 380 : 240);
+          if (t >= 1) {
+            o.obj.scale.setScalar(1);
+            o.fx = null;
+          } else if (o.fx.kind === 'pop') {
+            o.obj.scale.setScalar(1 + 0.07 * Math.sin(t * Math.PI) * (1 - t * 0.5));
+          } else {
+            // a soft landing: a little shorter and wider for a moment
+            const q = 0.045 * Math.sin(t * Math.PI) * (1 - t);
+            o.obj.scale.set(1 + q * 0.6, 1 - q, 1 + q * 0.6);
+          }
+          moved = true;
+        }
+      });
+      if (moved) host.invalidate();
+
+      // keep the rotate knob about the same size on screen whatever the zoom
+      if (handle.visible && handleAt) {
+        const live = currentEntries().find((x) => x.uid === handleAt!.uid);
+        const a = live ? { ...handleAt, x: live.x, y: live.y, rot: live.rot } : handleAt;
+        const fx = Math.sin((a.rot * Math.PI) / 180), fz = Math.cos((a.rot * Math.PI) / 180);
+        knobAt.set(a.x, a.rest + 0.06, a.y);
+        const r = HANDLE_PX * feetPerPixel(cam, knobAt, h);
+        const edge = a.d / 2, dist = edge + r * 2.6;
+        knob.scale.setScalar(r);
+        knob.position.set(a.x + fx * dist, a.rest + 0.07, a.y + fz * dist);
+        const len = Math.max(0.01, dist - r - edge);
+        stem.scale.set(Math.max(0.02, r * 0.16), 1, len);
+        stem.position.set(a.x + fx * (edge + len / 2), a.rest + 0.065, a.y + fz * (edge + len / 2));
+        stem.rotation.y = Math.atan2(fx, fz);
       }
+
       labels.forEach((l) => {
         if (l.el.hidden) return;
         const v = l.at.clone().project(cam);
@@ -376,7 +692,13 @@ export function createPlacement(host: PlacementHost) {
       empty(sel);
       empty(guides);
       labels.forEach((l) => l.el.remove());
-      host.scene.remove(group, sel, guides);
+      knob.geometry.dispose();
+      stem.geometry.dispose();
+      knobMat.dispose();
+      stemMat.dispose();
+      knobTex.dispose();
+      [lineMat, outlineMat, fillMat, alignMat].forEach((m) => m.dispose());
+      host.scene.remove(group, sel, guides, handle);
     }
   };
 }

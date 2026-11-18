@@ -1,10 +1,13 @@
 /* The card for the selected piece: true size, color and size options, actions, and where the
    numbers come from. */
 import { useEffect, useState } from 'react';
-import { displayName, isMounted, sizeLabel, sizeTrust, specFor, TRUST_LABEL } from '../model/catalog';
-import type { CatalogItem, Status } from '../model/types';
+import { sound } from '../engine/sound';
+import { displayName, isMounted, placementOf, sizeLabel, sizeTrust, specFor, swapOptions, TRUST_LABEL } from '../model/catalog';
+import { planSurfaces, supportOf, surfaces } from '../model/layout';
+import type { CatalogItem, Entry, Status } from '../model/types';
 import { fmt, inches } from '../model/units';
-import { actions, selectedEntry, useApp } from '../store';
+import { actions, currentEntries, currentPlan, selectedEntry, useApp } from '../store';
+import type { AppState } from '../store';
 
 const host = (url: string): string => url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
 
@@ -44,11 +47,27 @@ function SizeEditor({ item, onDone }: { item: CatalogItem; onDone: () => void })
   );
 }
 
+/** Where a tabletop piece is sitting: on a named piece of furniture, a built-in counter, or the floor. */
+function restingOn(entry: Entry, s: AppState): string {
+  const entries = currentEntries(s);
+  const under = supportOf(entry, s.items, surfaces(entries, s.items, planSurfaces(currentPlan(s))));
+  if (!under) return 'the floor';
+  if (!under.host) return 'the counter';
+  const host = entries.find((e) => e.uid === under.host);
+  return host ? `the ${specFor(host, s.items).name.toLowerCase()}` : 'a table';
+}
+
 export function Inspector() {
   const entry = useApp((s) => selectedEntry(s));
   const items = useApp((s) => s.items);
   const overlap = useApp((s) => s.overlap);
   const placing = useApp((s) => !!s.placing);
+  const ceiling = useApp((s) => currentPlan(s).ceiling);
+  // what a tabletop piece rests on; recomputed only when that text changes
+  const onTop = useApp((s) => {
+    const e = selectedEntry(s);
+    return e && placementOf(specFor(e, s.items)) === 'surface' ? restingOn(e, s) : '';
+  });
   const [sizing, setSizing] = useState(false);
   const itemId = entry?.item;
 
@@ -61,7 +80,10 @@ export function Inspector() {
   const s = specFor(entry, items);
   const item = items[entry.item];
   const wall = isMounted(s);
+  const hanging = placementOf(s) === 'ceiling';
   const elev = s.elev ?? 0;
+  const swaps = swapOptions(s, items);
+  const swapAt = swaps.findIndex((x) => x.id === entry.item);
   const trust = sizeTrust(s);
   const details: [string, string | undefined][] = [['Material', s.material], ['Price', s.price], ['Designer', s.designer], ['Notes', s.notes]];
   const sizeNow = s.size != null ? sizeLabel(s, s.size) : '';
@@ -87,8 +109,24 @@ export function Inspector() {
       ) : (
         <>
           <div className="ic-dims">{inches(s.w)} W × {inches(s.d)} D × {inches(s.h)} H</div>
-          <div className="ic-ft">{fmt(s.w / 12)} × {fmt(s.d / 12)} footprint, {Math.round(((s.w * s.d) / 144) * 10) / 10} sq ft</div>
+          <div className="ic-ft">
+            {fmt(s.w / 12)} × {fmt(s.d / 12)} footprint, {Math.round(((s.w * s.d) / 144) * 10) / 10} sq ft
+            {onTop && <>. Sits on {onTop}.</>}
+          </div>
         </>
+      )}
+
+      {swaps.length > 1 && (
+        // the select keeps its own arrow keys: Up and Down flip through the options
+        <div className="ic-swap" role="group" aria-label="Swap for another piece" data-own-keys="">
+          <span className="ic-label">Swap</span>
+          <button type="button" aria-label="Previous option" title="Previous ([)" onClick={() => { actions.cycleSwap(-1); sound.play('swap'); }}>‹</button>
+          <select id="swap-select" value={entry.item} aria-label="Swap for" onChange={(e) => { actions.swapSelected(e.target.value); sound.play('swap'); }}>
+            {swaps.map((x) => <option key={x.id} value={x.id}>{x.name}{x.generic ? ' · stand-in' : ''}</option>)}
+          </select>
+          <button type="button" aria-label="Next option" title="Next (])" onClick={() => { actions.cycleSwap(1); sound.play('swap'); }}>›</button>
+          <span className="ic-swap-count">{swapAt + 1} of {swaps.length}</span>
+        </div>
       )}
 
       <div className="ic-trustrow">
@@ -114,7 +152,7 @@ export function Inspector() {
               aria-label={x.name}
               title={x.name}
               aria-pressed={x.id === s.variant}
-              onClick={() => actions.setVariant(entry.uid, x.id)}
+              onClick={() => { actions.setVariant(entry.uid, x.id); sound.play('click'); }}
             />
           ))}
           {variant && <span className="ic-swatch-name">{variant.name}</span>}
@@ -140,16 +178,18 @@ export function Inspector() {
         </div>
       )}
 
-      {(wall || s.heightRange) && (
+      {(wall || hanging || s.heightRange) && (
         <div className="ic-mount">
           <span className="ic-elev">
             {s.heightRange
               ? `Desk height ${inches(elev)} (adjusts ${inches(s.heightRange[0])}–${inches(s.heightRange[1])})`
-              : `${s.category === 'TV' ? 'Screen center' : 'Center'} ${inches(elev)} off the floor`}
+              : hanging
+                ? `Bottom ${inches(elev)} off the floor, ${inches(Math.max(0, ceiling * 12 - elev - s.h))} below the ceiling`
+                : `${s.category === 'TV' ? 'Screen center' : 'Center'} ${inches(elev)} off the floor`}
           </span>
           <span className="ic-steps">
-            <button type="button" aria-label="Lower 2 inches" onClick={() => actions.setElev(-2)}>Lower</button>
-            <button type="button" aria-label="Raise 2 inches" onClick={() => actions.setElev(2)}>Raise</button>
+            <button type="button" aria-label="Lower 2 inches" onClick={() => { actions.setElev(-2); sound.play('click'); }}>Lower</button>
+            <button type="button" aria-label="Raise 2 inches" onClick={() => { actions.setElev(2); sound.play('click'); }}>Raise</button>
           </span>
         </div>
       )}
@@ -161,11 +201,14 @@ export function Inspector() {
       {overlap && <p className="ic-warn">This overlaps a wall, fixture or another piece.</p>}
 
       <div className="ic-actions">
-        <button type="button" className="primary" onClick={() => actions.rotateSelected(90)}>Rotate 90°</button>
-        {!placing && <button type="button" onClick={() => actions.duplicateSelected()}>Duplicate</button>}
-        <button type="button" onClick={() => actions.removeSelected()}>{placing ? 'Cancel' : 'Remove'}</button>
+        <button type="button" className="primary" onClick={() => { actions.rotateSelected(90); sound.play('rotate'); }}>Rotate 90°</button>
+        {!placing && <button type="button" id="duplicate-btn" title="Ctrl+D" onClick={() => { actions.duplicateSelected(); sound.play('place'); }}>Duplicate</button>}
+        {!placing && <button type="button" id="another-btn" title="Pick up another one to put down (E)" onClick={() => { actions.placeAnother(); sound.play('pick'); }}>Place another</button>}
+        <button type="button" onClick={() => { actions.removeSelected(); sound.play(placing ? 'click' : 'remove'); }}>{placing ? 'Cancel' : 'Remove'}</button>
       </div>
-      <p className="ic-keys"><kbd>R</kbd> rotate · <kbd>Shift</kbd>+<kbd>R</kbd> 15° · arrows nudge 1 in · <kbd>Del</kbd> remove</p>
+      <p className="ic-keys">
+        <kbd>R</kbd> rotate · arrows nudge · {swaps.length > 1 && <><kbd>[</kbd> <kbd>]</kbd> swap · </>}<kbd>E</kbd> another · <kbd>Ctrl</kbd>+<kbd>D</kbd> copy · <kbd>Del</kbd> remove
+      </p>
 
       <details className="ic-more">
         <summary>Details and sources</summary>

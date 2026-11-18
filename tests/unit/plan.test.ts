@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { BUILTIN_PLANS } from '../../src/data';
 import { portofinoB1 } from '../../src/data/plans/portofino-b1';
 import { sample1Bed } from '../../src/data/plans/sample-1bed';
-import { entrySide, nightLightRooms, openingSpan, planBounds, planFacts, resolveSite, roomAt, roomInterior } from '../../src/model/plan';
-import type { Wall } from '../../src/model/types';
+import { entrySide, fixtureTops, nightLightRooms, openingSpan, planBounds, planFacts, resolveSite, roomAt, roomInterior } from '../../src/model/plan';
+import type { Fixture, Wall } from '../../src/model/types';
 
 describe('openingSpan', () => {
   const horizontal: Wall = { a: [2, 5], b: [12, 5], t: 0.5 };
@@ -57,6 +57,75 @@ describe('night lights', () => {
   it('never returns small or outdoor rooms by default', () => {
     const picked = nightLightRooms({ ...portofinoB1, nightLights: undefined }, 12);
     expect(picked.some((r) => r.small || r.outdoor)).toBe(false);
+  });
+});
+
+describe('built-in tops', () => {
+  const tops = fixtureTops(portofinoB1);
+  // heights of the tops whose box contains a point
+  const topsAt = (x: number, y: number) => tops.filter((t) => x >= t.x0 && x <= t.x1 && y >= t.y0 && y <= t.y1).map((t) => t.top);
+  const rounded = (list: ReturnType<typeof fixtureTops>) => list.map((t) => [t.x0, t.y0, t.x1, t.y1, t.top].map((v) => Math.round(v * 1000) / 1000));
+
+  it('gives B1 a top for each counter, the island, the dishwasher, both vanities and the washer and dryer', () => {
+    expect(tops).toHaveLength(11);
+    expect(tops.map((t) => t.top).sort()).toEqual([2.85, 2.85, 3, 3, 3, 3, 3, 3, 3, 3.1, 3.1]);
+  });
+  it('puts the kitchen tops at counter height, 36 in', () => {
+    expect(topsAt(20, 24)).toEqual([3]); // island
+    expect(topsAt(25, 24)).toEqual([3]); // corner counter
+    expect(topsAt(25.8, 26.2)).toEqual([3]); // counter between the corner and the range
+    expect(topsAt(23.8, 32.5)).toEqual([3]); // dishwasher
+    expect(topsAt(21.9, 32.5)).toEqual([3]); // counter by the fridge
+    expect(topsAt(13.5, 15)).toEqual([3]); // desk nook off the living room
+  });
+  it('puts the vanities at 34.2 in and the washer and dryer at 37.2 in', () => {
+    expect(topsAt(11.3, 15.4)).toEqual([2.85]);
+    expect(topsAt(28.1, 24.9)).toEqual([2.85]);
+    expect(topsAt(4.75, 32.35)).toEqual([3.1]);
+    expect(topsAt(7.25, 32.35)).toEqual([3.1]);
+  });
+  it('has no top for the upper cabinets, the microwave or the range under it', () => {
+    // under the uppers along the east wall: only the counter below them
+    expect(topsAt(26.2, 30)).toEqual([3]);
+    // the range, with the microwave above it
+    expect(topsAt(26.2, 28)).toEqual([]);
+    expect(Math.max(...tops.map((t) => t.top))).toBeLessThan(4.6);
+  });
+  it('has no top for the fridge, the tubs, the toilets or the closets', () => {
+    expect(topsAt(19.4, 32.2)).toEqual([]); // fridge
+    expect(topsAt(2.7, 20.8)).toEqual([]); // hall tub
+    expect(topsAt(30, 31.7)).toEqual([]); // primary tub
+    expect(topsAt(36, 30.7)).toEqual([]); // closet 2
+  });
+  it('reads each kind of fixture the way the 3D builder draws it', () => {
+    const fixtures: Fixture[] = [
+      { type: 'counter', x: 0, y: 0, w: 2, d: 3 },
+      { type: 'counter', x: 0, y: 5, w: 2, d: 2, h: 2.5 },
+      { type: 'island', x: 5, y: 0, w: 4, d: 3, overhang: 'n' },
+      { type: 'dishwasher', x: 10, y: 0, w: 2, d: 2, facing: 'n' },
+      { type: 'vanity', x: 13, y: 0, w: 1.8, d: 3, wall: 'e' },
+      { type: 'washer', x: 16, y: 0, facing: 's' },
+      { type: 'dryer', x: 19, y: 0, facing: 's' },
+      { type: 'range', x: 0, y: 10, w: 2, d: 2.5, facing: 'n' },
+      { type: 'microwave', x: 0, y: 10, w: 2, d: 1.4, facing: 'n' },
+      { type: 'uppers', x: 0, y: 12, w: 6, d: 1.2 },
+      { type: 'fridge', x: 3, y: 10, w: 3, d: 2.6, facing: 'n' },
+      { type: 'tub', x: 7, y: 10, w: 2.5, d: 5 },
+      { type: 'toilet', x: 10, y: 10, facing: 'w' },
+      { type: 'shelves', x: 12, y: 10, w: 2, d: 4 },
+      { type: 'closet', x: 15, y: 10, w: 4, d: 4, rods: ['n'] },
+      { type: 'waterheater', x: 20, y: 10 }
+    ];
+    expect(rounded(fixtureTops({ ...portofinoB1, fixtures }))).toEqual([
+      [0, 0, 2, 3, 3],
+      [0, 5, 2, 7, 2.5],
+      [5, 0, 9, 3, 3],
+      [10, 0, 12, 2, 3],
+      [13, 0, 14.8, 3, 2.85],
+      [16, 0, 18.3, 2.3, 3.1],
+      [19, 0, 21.3, 2.3, 3.1]
+    ]);
+    expect(fixtureTops({ ...portofinoB1, fixtures: [] })).toEqual([]);
   });
 });
 

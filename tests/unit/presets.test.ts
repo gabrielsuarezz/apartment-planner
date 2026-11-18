@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { KIT } from '../../src/engine/kit/index.js';
 import { draftFor, draftFromItem, draftProblem, itemFromDraft, PIECE_TYPES, pieceType } from '../../src/model/presets';
 import type { CatalogItem } from '../../src/model/types';
 
-const KINDS = new Set(['sofa', 'ottoman', 'chair', 'bed', 'table', 'casegood', 'shelf', 'rug', 'lamp', 'plant', 'art', 'mirror', 'curtains', 'person']);
+const KINDS = new Set(Object.keys(KIT));
 
 describe('kinds of piece you can add', () => {
   it('each has a builder (or is the plain block), a size and distinct finish parts', () => {

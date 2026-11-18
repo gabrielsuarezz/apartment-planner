@@ -40,8 +40,10 @@ for (const job of jobs) {
     await page.addStyleTag({ content: '.panel, #labels, #clear-labels, #crosshair, #joystick, #minimap, #measure-label { visibility: hidden !important; }' });
   }
   await page.waitForTimeout(job.settle ?? 3500);
-  // `evalFile` names a script to run before `eval`, for setups too long to keep in the job list.
-  const script = (job.evalFile ? fs.readFileSync(path.resolve(root, job.evalFile), 'utf8') + '\n' : '') + (job.eval || '');
+  // `evalFile` names a script (or a list of them) to run before `eval`, for setups too long to
+  // keep in the job list. They share one scope, so a later file can use what an earlier defines.
+  const files = [].concat(job.evalFile || []);
+  const script = files.map((f) => fs.readFileSync(path.resolve(root, f), 'utf8') + '\n').join('') + (job.eval || '');
   if (script) {
     const result = await page.evaluate(`(async () => { const p = window.__planner; ${script} })()`);
     if (result !== undefined) console.log(`[${job.name}]`, JSON.stringify(result));

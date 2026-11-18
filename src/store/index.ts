@@ -4,8 +4,8 @@ import { createStore } from 'zustand/vanilla';
 import { useStore } from 'zustand';
 import { BUILTIN_ITEMS, BUILTIN_PLANS, STARTING_LAYOUTS } from '../data';
 import type { Catalog } from '../model/catalog';
-import { mergeCatalog, ownItemId, specFor } from '../model/catalog';
-import { cloneEntries, elevated, newLayout, rotated, seedEntries } from '../model/layout';
+import { mergeCatalog, ownItemId, specFor, swapOptions } from '../model/catalog';
+import { carried, cloneEntries, elevated, newLayout, planSurfaces, ridersOf, rotated, seedEntries, swapped } from '../model/layout';
 import type { CatalogItem, Entry, ItemOverride, Layout, Light, Mode, Plan, Status, WallMode } from '../model/types';
 import { uid } from '../model/units';
 import { loadLibrary, saveLibrary } from './library';
@@ -29,6 +29,10 @@ export interface AppState {
   light: Light;
   hq: boolean;
   walls: WallMode;
+  /** interface sounds on */
+  sound: boolean;
+  /** the grid a moved piece's center snaps to, in inches */
+  grid: number;
   trayOpen: boolean;
   trayGroup: string;
   measureOn: boolean;
@@ -52,6 +56,8 @@ const HISTORY_LIMIT = 100;
 const MODES: Mode[] = ['overview', 'plan', 'walk'];
 const LIGHTS: Light[] = ['morning', 'midday', 'sunset', 'night'];
 const WALL_MODES: WallMode[] = ['up', 'auto', 'down'];
+/** Snap grid choices, in inches. */
+export const GRIDS = [1, 3, 6, 12];
 
 const byId = <T extends { id: string }>(list: T[]): Record<string, T> => Object.fromEntries(list.map((x) => [x.id, x]));
 
@@ -83,6 +89,8 @@ function initialState(): AppState {
     light: light && LIGHTS.includes(light) ? light : prefs.get<Light>('light', 'sunset'),
     hq: flag('hq', prefs.get('hq', !coarse && wide)),
     walls: wallsOption || (WALL_MODES.includes(wallsSaved) ? wallsSaved : 'auto'),
+    sound: flag('sound', prefs.get('sound', true)),
+    grid: GRIDS.includes(prefs.get('grid', 1)) ? prefs.get('grid', 1) : 1,
     trayOpen: flag('tray', prefs.get('tray', typeof innerWidth === 'undefined' || innerWidth > 720)),
     trayGroup: prefs.get('trayGroup', 'ours'),
     editor: null,
@@ -122,6 +130,16 @@ export const selectedEntry = (s: AppState = getState()): Entry | null =>
 let coalesceKey = '';
 let coalesceAt = 0;
 let gesture: Entry[] | null = null;
+// what rides on each piece moved during the current gesture, fixed when it first moves
+let gestureRiders = new Map<string, string[]>();
+
+/** What is resting on a placed piece right now. */
+function ridersFor(id: string): string[] {
+  const s = getState();
+  const entries = currentEntries(s);
+  const host = entries.find((e) => e.uid === id);
+  return host ? ridersOf(host, entries, s.items, planSurfaces(currentPlan(s))) : [];
+}
 
 interface CommitOptions {
   /** false for in-between steps of a drag */
@@ -161,14 +179,22 @@ function restore(entries: Entry[], patch: Partial<AppState>): void {
 
 /* ---------- actions ---------- */
 export const actions = {
-  /** Start of a drag: everything until `endGesture` becomes one undo step. */
-  beginGesture(): void {
-    if (!gesture) gesture = cloneEntries(currentEntries());
+  /**
+   * Start of a drag: everything until `endGesture` becomes one undo step. What rides on a
+   * piece is fixed for the whole drag (when the drag begins for the piece named here, or
+   * when any other piece first moves), so a table cannot scoop up things it passes under.
+   */
+  beginGesture(id?: string): void {
+    if (gesture) return;
+    gesture = cloneEntries(currentEntries());
+    gestureRiders = new Map();
+    if (id) gestureRiders.set(id, ridersFor(id));
   },
   endGesture(): void {
     if (!gesture) return;
     const before = gesture;
     gesture = null;
+    gestureRiders = new Map();
     const s = getState();
     if (!sameEntries(before, currentEntries(s))) {
       coalesceKey = '';
@@ -193,9 +219,18 @@ export const actions = {
     if (getState().selected !== id) set({ selected: id });
   },
 
-  /** One step of a drag. A wall piece also turns to face out from the wall it snapped to. */
-  moveEntry(id: string, x: number, y: number, rot?: number): void {
-    commit(currentEntries().map((e) => (e.uid === id ? { ...e, x, y, rot: rot ?? e.rot } : e)), { history: false });
+  /**
+   * One step of a drag. A wall piece also turns to face out from the wall it snapped to, and
+   * whatever rests on the piece goes with it: the `riders` given, or else what rested on it
+   * when the drag began (or right now, outside a drag).
+   */
+  moveEntry(id: string, x: number, y: number, rot?: number, riders?: string[]): void {
+    let along = riders;
+    if (!along && gesture) {
+      if (!gestureRiders.has(id)) gestureRiders.set(id, ridersFor(id));
+      along = gestureRiders.get(id);
+    }
+    commit(carried(currentEntries(), id, { x, y, rot }, along ?? ridersFor(id)), { history: false });
   },
 
   addEntry(entry: Entry, announce = true): Entry {
@@ -211,8 +246,9 @@ export const actions = {
       set({ placing: { ...s.placing, rot: rotated(s.placing.rot, step) } });
       return;
     }
-    if (!s.selected) return;
-    commit(currentEntries(s).map((e) => (e.uid === s.selected ? { ...e, rot: rotated(e.rot, step) } : e)));
+    const e = currentEntries(s).find((x) => x.uid === s.selected);
+    if (!e) return;
+    commit(carried(currentEntries(s), e.uid, { x: e.x, y: e.y, rot: rotated(e.rot, step) }, ridersFor(e.uid)));
   },
 
   nudgeSelected(dx: number, dy: number): void {
@@ -221,8 +257,9 @@ export const actions = {
       set({ placing: { ...s.placing, x: s.placing.x + dx, y: s.placing.y + dy } });
       return;
     }
-    if (!s.selected) return;
-    commit(currentEntries(s).map((e) => (e.uid === s.selected ? { ...e, x: e.x + dx, y: e.y + dy } : e)), { coalesce: 'nudge:' + s.selected });
+    const e = currentEntries(s).find((x) => x.uid === s.selected);
+    if (!e) return;
+    commit(carried(currentEntries(s), e.uid, { x: e.x + dx, y: e.y + dy }, ridersFor(e.uid)), { coalesce: 'nudge:' + e.uid });
   },
 
   removeSelected(): void {
@@ -238,13 +275,64 @@ export const actions = {
     actions.toast(`Removed ${specFor(e, s.items).name}`);
   },
 
-  duplicateSelected(): void {
+  /** A copy of the selected piece, a foot away, or exactly on top when `inPlace` (to be dragged off). */
+  duplicateSelected(inPlace = false): Entry | null {
+    const s = getState();
+    const e = currentEntries(s).find((x) => x.uid === s.selected);
+    if (!e) return null;
+    const copy: Entry = { ...e, uid: uid(), x: e.x + (inPlace ? 0 : 1), y: e.y + (inPlace ? 0 : 1) };
+    delete copy.id;
+    return actions.addEntry(copy, !inPlace);
+  },
+
+  /** Pick up another one of the selected piece, same color and size, to put down with the mouse. */
+  placeAnother(): void {
     const s = getState();
     const e = currentEntries(s).find((x) => x.uid === s.selected);
     if (!e) return;
-    const copy: Entry = { ...e, uid: uid(), x: e.x + 1, y: e.y + 1 };
+    const copy: Entry = { ...e, uid: uid() };
     delete copy.id;
-    actions.addEntry(copy);
+    actions.setPlacing(copy, true);
+  },
+
+  /**
+   * Replace the selected piece with another catalog item, keeping its place in the room. A
+   * height carried over is kept within what the new piece and the ceiling allow, and things
+   * standing on the piece move with it if it shifts to keep its back to the wall.
+   */
+  swapSelected(toItem: string): void {
+    const s = getState();
+    if (!s.items[toItem]) return;
+    const plan = currentPlan(s);
+    const fit = (e: Entry): Entry => {
+      if (e.elev == null) return e;
+      const elev = elevated(e, s.items, plan, 0);
+      return elev == null || elev === e.elev ? e : { ...e, elev };
+    };
+    if (s.placing) {
+      if (s.placing.item !== toItem) set({ placing: fit(swapped(s.placing, toItem, s.items)) });
+      return;
+    }
+    const e = currentEntries(s).find((x) => x.uid === s.selected);
+    if (!e || e.item === toItem) return;
+    const next = fit(swapped(e, toItem, s.items));
+    const list = carried(currentEntries(s), e.uid, { x: next.x, y: next.y }, ridersFor(e.uid)).map((x) => (x.uid === e.uid ? next : x));
+    // flipping through options counts as one change, so one undo brings back the original
+    commit(list, { coalesce: 'swap:' + e.uid });
+  },
+
+  /** Swap the selected piece for the next (1) or previous (-1) one of its kind. True if it changed. */
+  cycleSwap(dir: 1 | -1): boolean {
+    const s = getState();
+    const e = selectedEntry(s);
+    if (!e) return false;
+    const options = swapOptions(specFor(e, s.items), s.items);
+    const i = options.findIndex((x) => x.id === e.item);
+    if (i < 0 || options.length < 2) return false;
+    const next = options[(i + dir + options.length) % options.length];
+    actions.swapSelected(next.id);
+    actions.toast(`${next.name} · ${((i + dir + options.length) % options.length) + 1} of ${options.length}`);
+    return true;
   },
 
   setSize(id: string, size: string | number): void {
@@ -441,6 +529,15 @@ export const actions = {
   setWalls(walls: WallMode): void {
     set({ walls });
     prefs.set('walls', walls);
+  },
+  setSound(sound: boolean): void {
+    set({ sound });
+    prefs.set('sound', sound);
+  },
+  setGrid(grid: number): void {
+    if (!GRIDS.includes(grid)) return;
+    set({ grid });
+    prefs.set('grid', grid);
   },
   setTrayOpen(trayOpen: boolean): void {
     set({ trayOpen, ...(trayOpen ? {} : { placing: null, placingSticky: false }) });

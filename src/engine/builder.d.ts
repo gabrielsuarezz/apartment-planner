@@ -19,6 +19,8 @@ export interface Door {
 export interface WallPart {
   full: T.Group;
   cut: T.Group;
+  /** fixtures hung high on this wall (upper cabinets, a mirror); shown only while it stands at full height */
+  hung: T.Group;
   /** midpoint in plan feet */
   mid: [number, number];
   /** unit normal in plan coordinates */
@@ -41,8 +43,11 @@ export interface Apartment {
   /** ceiling light positions as [x, y] in plan feet */
   lights: [number, number][];
   walls: WallPart[];
-  /** Shows each wall at full height or cut low, as `up(wall)` decides. True if anything changed. */
-  setWalls(up: (w: WallPart) => boolean): boolean;
+  /**
+   * Shows each wall at full height or cut low, as `up(wall)` decides, with what hangs on it
+   * following its wall unless `hung` is false. True if anything changed.
+   */
+  setWalls(up: (w: WallPart) => boolean, hung?: boolean): boolean;
 }
 
 export function buildApartment(plan: Plan, M: Materials, opts?: { cutHeight?: number }): Apartment;

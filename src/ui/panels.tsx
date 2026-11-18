@@ -1,9 +1,11 @@
 /* The small floating panels: plan, layouts, rooms, lighting, views, tools, and status bits. */
 import { useEffect, useRef, useState } from 'react';
+import { sound } from '../engine/sound';
+import type { SoundName } from '../engine/sound';
 import { planFacts, roomInterior } from '../model/plan';
 import type { Light, Mode } from '../model/types';
 import { fmtShort } from '../model/units';
-import { actions, currentLayout, currentPlan, planLayouts, useApp } from '../store';
+import { actions, currentLayout, currentPlan, GRIDS, planLayouts, useApp } from '../store';
 import { useEngine } from './App';
 
 const touchy = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
@@ -193,11 +195,15 @@ export function ModeBar() {
 }
 
 /* ---------- tools ---------- */
+const play = (name: SoundName): void => sound.play(name);
+
 export function Toolbar() {
   const engine = useEngine();
   const trayOpen = useApp((s) => s.trayOpen);
   const measureOn = useApp((s) => s.measureOn);
   const walls = useApp((s) => s.walls);
+  const sound = useApp((s) => s.sound);
+  const grid = useApp((s) => s.grid);
   const anyDoorClosed = useApp((s) => s.anyDoorClosed);
   const canUndo = useApp((s) => s.past.length > 0);
   const canRedo = useApp((s) => s.future.length > 0);
@@ -206,8 +212,15 @@ export function Toolbar() {
       <button type="button" id="furnish-btn" aria-pressed={trayOpen} aria-controls="catalog" onClick={() => actions.setTrayOpen(!trayOpen)}>Furnish</button>
       <span className="sep" />
       <span className="seg edit-only" role="group" aria-label="History">
-        <button type="button" id="undo-btn" disabled={!canUndo} title="Undo (Ctrl+Z)" onClick={() => actions.undo()}>Undo</button>
-        <button type="button" id="redo-btn" disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" onClick={() => actions.redo()}>Redo</button>
+        <button type="button" id="undo-btn" disabled={!canUndo} title="Undo (Ctrl+Z)" onClick={() => { play('undo'); actions.undo(); }}>Undo</button>
+        <button type="button" id="redo-btn" disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" onClick={() => { play('undo'); actions.redo(); }}>Redo</button>
+        <span className="sep" />
+        <label className="grid-pick" title="Moved pieces snap their center to this grid, then line up with pieces nearby. Hold Alt while moving to place freely.">
+          <span className="seg-label">Grid</span>
+          <select id="grid-select" value={grid} onChange={(e) => actions.setGrid(Number(e.target.value))}>
+            {GRIDS.map((g) => <option key={g} value={g}>{g === 12 ? '1 ft' : `${g} in`}</option>)}
+          </select>
+        </label>
         <span className="sep" />
       </span>
       <button type="button" id="measure-btn" aria-pressed={measureOn} onClick={() => actions.setMeasure(!measureOn)}>Measure</button>
@@ -221,6 +234,19 @@ export function Toolbar() {
       <span className="sep" />
       <button type="button" id="doors-btn" onClick={() => engine?.toggleAllDoors()}>{anyDoorClosed ? 'Open all doors' : 'Close all doors'}</button>
       <button type="button" id="reset-btn" onClick={() => engine?.resetView()}>Reset view</button>
+      <span className="sep" />
+      <button
+        type="button"
+        id="sound-btn"
+        aria-pressed={sound}
+        title={sound ? 'Turn sounds off' : 'Turn sounds on'}
+        onClick={() => {
+          actions.setSound(!sound);
+          if (!sound) play('click');
+        }}
+      >
+        {sound ? 'Sound on' : 'Sound off'}
+      </button>
     </div>
   );
 }
@@ -233,15 +259,15 @@ export function MeasureReadout() {
 
 const HINTS: Record<Mode, [string, string]> = {
   overview: [
-    'Drag to orbit, right-drag to pan, scroll to zoom toward the cursor. Open Furnish (B) to add pieces; drag furniture to move it, R rotates.',
+    'Drag to orbit, right-drag to pan, scroll to zoom toward the cursor. Open Furnish (B) to add pieces; drag furniture to move it, R or the round handle turns it.',
     'Drag to orbit, pinch to zoom, two fingers to pan. Drag furniture to move it. Tap a door to open or close it.'
   ],
   plan: [
-    'Drag to pan, scroll to zoom toward the cursor. Drag furniture to move it; it snaps flush to walls (hold Alt to stop snapping).',
+    'Drag to pan, scroll to zoom toward the cursor. Drag furniture to move it; it snaps flush to walls and lines up with other pieces (hold Alt to stop snapping).',
     'Drag to pan, pinch to zoom. Turn on Measure to check clearances.'
   ],
   walk: [
-    'W A S D or arrow keys to walk, drag to look, hold Shift to move faster. Click a door to open it.',
+    'Click to look around with the mouse (Esc lets go). W A S D or arrow keys to walk, Shift to hurry. Click a door to open it.',
     'Use the stick to walk and drag anywhere to look. Tap a door to open it.'
   ]
 };

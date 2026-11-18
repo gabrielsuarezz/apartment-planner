@@ -1,42 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
-
-/* The page exposes two handles for tests: window.__app (store and actions) and
-   window.__planner (the 3D engine). */
-
-interface Entry { uid: string; item: string; x: number; y: number; rot: number; size?: string | number }
-
-const entries = (page: Page): Promise<Entry[]> =>
-  page.evaluate(() => {
-    const s = (window as any).__app.store.getState();
-    return s.layouts[s.layoutId].entries;
-  });
-
-const state = <T>(page: Page, key: string): Promise<T> =>
-  page.evaluate((k) => (window as any).__app.store.getState()[k], key);
-
-/** Screen position of a point in the plan, at a height in feet, for the camera in use. */
-const screenPoint = (page: Page, x: number, y: number, height = 0): Promise<{ x: number; y: number }> =>
-  page.evaluate(([px, py, h]) => {
-    const p = (window as any).__planner;
-    const mode = (window as any).__app.store.getState().mode;
-    const cam = mode === 'plan' ? p.debug.cameras.ortho : mode === 'walk' ? p.debug.cameras.walkCam : p.debug.cameras.persp;
-    cam.updateMatrixWorld();
-    const v = cam.position.clone().set(px, h, py).project(cam);
-    const r = p.debug.renderer.domElement.getBoundingClientRect();
-    return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height };
-  }, [x, y, height]);
-
-async function open(page: Page, query: string): Promise<string[]> {
-  const problems: string[] = [];
-  page.on('pageerror', (e) => problems.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
-  await page.goto('/?' + query);
-  await page.waitForSelector('#stage canvas');
-  await page.waitForFunction(() => !!(window as any).__planner);
-  await page.waitForTimeout(1500);
-  return problems;
-}
+import { entries, open, screenPoint, state } from './helpers';
 
 test('every plan boots in every view without errors', async ({ page }) => {
   for (const plan of ['portofino-b1', 'sample-1bed']) {

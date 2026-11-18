@@ -1,8 +1,10 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { actions, currentEntries, currentLayout, getState, initStore, planLayouts, selectedEntry, store } from '../../src/store';
+import { planSurfaces, restingHeight, surfaces } from '../../src/model/layout';
+import { actions, currentEntries, currentLayout, currentPlan, getState, initStore, planLayouts, selectedEntry, store } from '../../src/store';
 
 const entries = () => currentEntries();
 const byItem = (item: string) => entries().find((e) => e.item === item)!;
+const byUid = (uid: string) => entries().find((e) => e.uid === uid)!;
 
 beforeAll(async () => {
   await initStore();
@@ -103,6 +105,277 @@ describe('editing pieces', () => {
     actions.select(desk.uid);
     for (let i = 0; i < 20; i++) actions.setElev(2);
     expect(byItem('secretlab-magnus-pro').elev).toBe(49.2);
+  });
+});
+
+describe('swapping a piece', () => {
+  const sofas = ['offerup-curved-boucle-sofa', 'basic-sofa-3', 'basic-sofa-apartment', 'basic-loveseat', 'basic-sectional-right', 'basic-sectional-left'];
+
+  it('swaps the selected piece in place, keeping its back to the wall', () => {
+    const sofa = byItem('offerup-curved-boucle-sofa');
+    actions.select(sofa.uid);
+    actions.swapSelected('basic-loveseat');
+    const now = byUid(sofa.uid);
+    expect(now).toMatchObject({ item: 'basic-loveseat', id: 'b1-sofa', rot: 90 });
+    // the sofa backs onto the west wall and faces east: 38 in deep, the loveseat 35 in
+    expect(now.x).toBeCloseTo(sofa.x - 3 / 24);
+    expect(now.y).toBeCloseTo(sofa.y);
+    expect(getState().selected).toBe(sofa.uid);
+    expect(getState().past).toHaveLength(1);
+  });
+  it('steps through pieces of the same kind and wraps around both ways', () => {
+    const sofa = byItem('offerup-curved-boucle-sofa');
+    actions.select(sofa.uid);
+    actions.cycleSwap(-1);
+    expect(byUid(sofa.uid).item).toBe(sofas[5]);
+    expect(getState().toast?.msg).toBe('Sectional, chaise on the left · 6 of 6');
+    actions.cycleSwap(1);
+    expect(byUid(sofa.uid).item).toBe(sofas[0]);
+    actions.cycleSwap(1);
+    expect(byUid(sofa.uid).item).toBe(sofas[1]);
+    expect(getState().toast?.msg).toBe('Sofa, 3 seats · 2 of 6');
+  });
+  it('undoes several quick swaps of one piece in one step', () => {
+    const sofa = byItem('offerup-curved-boucle-sofa');
+    actions.select(sofa.uid);
+    for (let i = 0; i < 4; i++) actions.cycleSwap(1);
+    expect(byUid(sofa.uid).item).toBe(sofas[4]);
+    expect(getState().past).toHaveLength(1);
+    actions.undo();
+    expect(byUid(sofa.uid)).toEqual(sofa);
+    actions.redo();
+    expect(byUid(sofa.uid).item).toBe(sofas[4]);
+  });
+  it('keeps swaps of different pieces as separate steps', () => {
+    const sofa = byItem('offerup-curved-boucle-sofa');
+    const table = byItem('ikea-stockholm-oval-walnut');
+    actions.select(sofa.uid);
+    actions.cycleSwap(1);
+    actions.select(table.uid);
+    actions.cycleSwap(1);
+    expect(byUid(table.uid).item).toBe('basic-coffee-rect');
+    expect(getState().past).toHaveLength(2);
+    actions.undo();
+    expect(byUid(table.uid).item).toBe('ikea-stockholm-oval-walnut');
+    expect(byUid(sofa.uid).item).toBe(sofas[1]);
+  });
+  it('swaps the piece being placed without touching the layout or the history', () => {
+    const before = entries();
+    actions.setPlacing({ uid: 'ghost', item: 'basic-sofa-3', variant: 'navy', x: 20, y: 20, rot: 90 }, true);
+    actions.swapSelected('basic-loveseat');
+    expect(getState().placing).toMatchObject({ uid: 'ghost', item: 'basic-loveseat', variant: 'navy', rot: 90 });
+    actions.cycleSwap(1);
+    expect(getState().placing).toMatchObject({ uid: 'ghost', item: 'basic-sectional-right', variant: 'navy' });
+    actions.cycleSwap(-1);
+    actions.cycleSwap(-1);
+    expect(getState().placing!.item).toBe('basic-sofa-apartment');
+    expect(entries()).toBe(before);
+    expect(getState().past).toHaveLength(0);
+    expect(getState().selected).toBeNull();
+  });
+  it('leaves a piece alone when there is nothing to swap it for', () => {
+    const tv = byItem('tv-4k-led');
+    actions.select(tv.uid);
+    const before = entries();
+    const toast = getState().toast;
+    actions.cycleSwap(1);
+    actions.swapSelected('no-such-item');
+    actions.swapSelected('tv-4k-led');
+    expect(entries()).toBe(before);
+    expect(getState().past).toHaveLength(0);
+    expect(getState().toast).toBe(toast);
+  });
+  it('does nothing with nothing selected', () => {
+    const before = entries();
+    actions.cycleSwap(1);
+    actions.swapSelected('basic-loveseat');
+    expect(entries()).toBe(before);
+  });
+  it('keeps the hanging height when one print is swapped for another', () => {
+    actions.addEntry({ uid: 'art', item: 'basic-art-small', x: 20, y: 8.4, rot: 0, elev: 60 }, false);
+    actions.swapSelected('basic-art-large');
+    expect(byUid('art')).toMatchObject({ item: 'basic-art-large', elev: 60 });
+  });
+  // A small print lowered as far as it goes (center 18 in) swapped for the 48 in print must not
+  // hang through the floor, and one raised as far as it goes must not poke through the ceiling.
+  it('keeps a swapped wall piece between the floor and the ceiling', () => {
+    actions.addEntry({ uid: 'art', item: 'basic-art-small', x: 20, y: 8.4, rot: 0 }, false);
+    actions.setElev(-100);
+    actions.swapSelected('basic-art-large');
+    let art = byUid('art');
+    expect(art.item).toBe('basic-art-large');
+    expect(art.elev! - 48 / 2).toBeGreaterThanOrEqual(6);
+    actions.swapSelected('basic-art-small');
+    actions.setElev(200);
+    actions.swapSelected('basic-art-large');
+    art = byUid('art');
+    expect(art.elev! + 48 / 2).toBeLessThanOrEqual(9 * 12 - 6);
+  });
+  it('keeps a swapped hanging light below the ceiling and its height when it fits', () => {
+    actions.addEntry({ uid: 'lamp', item: 'basic-pendant-dome', x: 13, y: 29, rot: 0 }, false);
+    actions.setElev(4);
+    const set = byUid('lamp').elev!;
+    actions.swapSelected('basic-pendant-cone');
+    expect(byUid('lamp')).toMatchObject({ item: 'basic-pendant-cone', elev: set });
+  });
+  it('moves what stands on a desk when a swap shifts the desk to keep its back to the wall', () => {
+    actions.addEntry({ uid: 'desk', item: 'basic-desk-60', x: 20, y: 10, rot: 0 }, false);
+    actions.addEntry({ uid: 'lamp', item: 'basic-table-lamp', x: 20.5, y: 10.2, rot: 0 }, false);
+    actions.select('desk');
+    actions.swapSelected('basic-desk-48');
+    const desk = byUid('desk'), lamp = byUid('lamp');
+    // 30 in deep to 24 in deep with the back held: the center moves 3 in toward the back (north)
+    expect(desk.y).toBeCloseTo(10 - 3 / 12, 6);
+    expect(lamp.y).toBeCloseTo(10.2 - 3 / 12, 6);
+    expect(lamp.x).toBeCloseTo(20.5, 6);
+  });
+});
+
+describe('copies', () => {
+  it('drops an in-place copy exactly on top, selects it and returns it', () => {
+    const table = byItem('ikea-stockholm-oval-walnut');
+    actions.select(table.uid);
+    const toast = getState().toast;
+    const copy = actions.duplicateSelected(true)!;
+    expect(copy).toMatchObject({ item: table.item, x: table.x, y: table.y, rot: table.rot });
+    expect(copy.uid).not.toBe(table.uid);
+    expect(copy).not.toHaveProperty('id');
+    expect(byUid(copy.uid)).toEqual(copy);
+    expect(entries()).toHaveLength(8);
+    expect(getState().selected).toBe(copy.uid);
+    expect(getState().past).toHaveLength(1);
+    // an in-place copy is about to be dragged off, so it is not announced
+    expect(getState().toast).toBe(toast);
+  });
+  it('makes no copy with nothing selected', () => {
+    expect(actions.duplicateSelected(true)).toBeNull();
+    expect(entries()).toHaveLength(7);
+  });
+  it('picks up another of the selected piece, same item, size and height, to put down', () => {
+    const tv = entries().find((e) => e.item === 'tv-4k-led' && e.size === 55)!;
+    actions.select(tv.uid);
+    actions.placeAnother();
+    const p = getState().placing!;
+    expect(p).toMatchObject({ item: 'tv-4k-led', size: 55, elev: 48 });
+    expect(p.uid).not.toBe(tv.uid);
+    expect(p).not.toHaveProperty('id');
+    expect(getState()).toMatchObject({ placingSticky: true, selected: null });
+    expect(entries()).toHaveLength(7);
+    expect(getState().past).toHaveLength(0);
+  });
+  it('picks up another in the same color', () => {
+    actions.addEntry({ uid: 's1', item: 'basic-sofa-3', variant: 'navy', x: 20, y: 20, rot: 0 }, false);
+    actions.placeAnother();
+    expect(getState().placing).toMatchObject({ item: 'basic-sofa-3', variant: 'navy' });
+    expect(getState().placing!.uid).not.toBe('s1');
+    expect(actions.commitPlacing()).toMatchObject({ item: 'basic-sofa-3', variant: 'navy' });
+    expect(entries().filter((e) => e.item === 'basic-sofa-3')).toHaveLength(2);
+  });
+  it('picks up nothing with nothing selected', () => {
+    actions.placeAnother();
+    expect(getState().placing).toBeNull();
+  });
+});
+
+describe('things resting on a table', () => {
+  // a 4 x 2 ft coffee table in the B1 living room, a vase on it and another on the floor beside it
+  beforeEach(() => {
+    actions.addEntry({ uid: 't1', item: 'basic-coffee-rect', x: 20, y: 10, rot: 0 }, false);
+    actions.addEntry({ uid: 'v1', item: 'basic-vase-flowers', x: 20.5, y: 10, rot: 0 }, false);
+    actions.addEntry({ uid: 'v2', item: 'basic-vase-flowers', x: 24, y: 10, rot: 0 }, false);
+    store.setState({ past: [], selected: null });
+  });
+  const height = (uid: string) => {
+    const s = getState();
+    return restingHeight(byUid(uid), s.items, surfaces(entries(), s.items, planSurfaces(currentPlan())));
+  };
+
+  it('stands the vase on the table and the other on the floor', () => {
+    expect(height('v1')).toBeCloseTo(17 / 12);
+    expect(height('v2')).toBe(0);
+  });
+  it('carries the vase when the table is moved', () => {
+    const floor = byUid('v2');
+    actions.moveEntry('t1', 21, 11);
+    expect(byUid('t1')).toMatchObject({ x: 21, y: 11 });
+    expect(byUid('v1')).toMatchObject({ x: 21.5, y: 11, rot: 0 });
+    expect(byUid('v2')).toBe(floor);
+  });
+  it('carries the vase when the table is nudged, in one undo step', () => {
+    actions.select('t1');
+    for (let i = 0; i < 3; i++) actions.nudgeSelected(0.5, 0);
+    expect(byUid('t1').x).toBe(21.5);
+    expect(byUid('v1').x).toBe(22);
+    expect(getState().past).toHaveLength(1);
+    actions.undo();
+    expect(byUid('v1').x).toBe(20.5);
+  });
+  it('turns the vase with the table', () => {
+    actions.select('t1');
+    actions.rotateSelected(90);
+    expect(byUid('t1').rot).toBe(90);
+    expect(byUid('v1').x).toBeCloseTo(20);
+    expect(byUid('v1').y).toBeCloseTo(9.5);
+    expect(byUid('v1').rot).toBe(90);
+    expect(height('v1')).toBeCloseTo(17 / 12);
+    expect(byUid('v2')).toMatchObject({ x: 24, y: 10, rot: 0 });
+  });
+  it('moves a vase on its own without its table', () => {
+    actions.moveEntry('v1', 21, 10.5);
+    expect(byUid('v1')).toMatchObject({ x: 21, y: 10.5 });
+    expect(byUid('t1')).toMatchObject({ x: 20, y: 10 });
+  });
+  it('does not pick up a vase the table is dragged across', () => {
+    actions.beginGesture('t1');
+    for (const x of [21, 22, 23, 24, 25, 26]) actions.moveEntry('t1', x, 10);
+    actions.endGesture();
+    expect(byUid('t1')).toMatchObject({ x: 26, y: 10 });
+    expect(byUid('v1')).toMatchObject({ x: 26.5, y: 10 });
+    expect(byUid('v2')).toMatchObject({ x: 24, y: 10 });
+    expect(getState().past).toHaveLength(1);
+    actions.undo();
+    expect(byUid('t1')).toMatchObject({ x: 20, y: 10 });
+    expect(byUid('v1')).toMatchObject({ x: 20.5, y: 10 });
+  });
+  it('leaves the vase on the original when an in-place copy is dragged off', () => {
+    actions.select('t1');
+    actions.beginGesture('t1');
+    const copy = actions.duplicateSelected(true)!;
+    for (const y of [11, 12, 13]) actions.moveEntry(copy.uid, 20, y, undefined, []);
+    actions.endGesture();
+    expect(byUid(copy.uid)).toMatchObject({ x: 20, y: 13 });
+    expect(byUid('v1')).toMatchObject({ x: 20.5, y: 10 });
+    expect(height('v1')).toBeCloseTo(17 / 12);
+    expect(getState().past).toHaveLength(1);
+    actions.undo();
+    expect(entries().some((e) => e.uid === copy.uid)).toBe(false);
+  });
+  // The riders fixed for the piece named in beginGesture belong to that piece only: moving a
+  // copy dragged off it in the same gesture must not take the original's vase along.
+  it('does not hand the original\'s vase to a copy dragged in the same gesture', () => {
+    actions.select('t1');
+    actions.beginGesture('t1');
+    const copy = actions.duplicateSelected(true)!;
+    for (const y of [11, 12, 13]) actions.moveEntry(copy.uid, 20, y);
+    actions.endGesture();
+    expect(byUid('v1')).toMatchObject({ x: 20.5, y: 10 });
+  });
+  it('fixes what rides on a piece when it first moves in a gesture begun without naming it', () => {
+    actions.beginGesture();
+    // the table carries its own vase across the other one without scooping it up
+    for (const x of [21, 22, 23, 24]) actions.moveEntry('t1', x, 10);
+    actions.endGesture();
+    expect(byUid('v1')).toMatchObject({ x: 24.5, y: 10 });
+    expect(byUid('v2')).toMatchObject({ x: 24, y: 10 });
+  });
+  it('lifts a lamp standing on a desk when the desk is raised', () => {
+    const desk = byItem('secretlab-magnus-pro');
+    actions.addEntry({ uid: 'lamp', item: 'basic-table-lamp', x: desk.x + 1, y: desk.y, rot: 0 }, false);
+    expect(height('lamp')).toBeCloseTo(29 / 12);
+    actions.select(desk.uid);
+    actions.setElev(10);
+    expect(height('lamp')).toBeCloseTo(39 / 12);
+    expect(byUid('lamp')).toMatchObject({ x: desk.x + 1, y: desk.y });
   });
 });
 

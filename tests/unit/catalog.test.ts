@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_ITEMS, BUILTIN_PLANS, STARTING_LAYOUTS } from '../../src/data';
-import { applyOverride, buildKey, displayName, groupOf, isMounted, mergeCatalog, ownItemId, placementOf, priceNumber, priceOf, sizeLabel, sizeTrust, specFor, standsOnFloor } from '../../src/model/catalog';
+import { KIT } from '../../src/engine/kit/index.js';
+import { applyOverride, buildKey, displayName, groupOf, isMounted, keepsBack, mergeCatalog, missingItem, ownItemId, placementOf, priceNumber, priceOf, sizeLabel, sizeTrust, specFor, standsOnFloor, swapOptions, topOf } from '../../src/model/catalog';
 import type { Catalog } from '../../src/model/catalog';
-import type { Entry } from '../../src/model/types';
+import type { CatalogItem, Entry } from '../../src/model/types';
 
 const catalog: Catalog = Object.fromEntries(BUILTIN_ITEMS.map((i) => [i.id, i]));
 const entry = (item: string, extra: Partial<Entry> = {}): Entry => ({ uid: 'u', item, x: 0, y: 0, rot: 0, ...extra });
@@ -123,9 +124,113 @@ describe('variants, placement and edits', () => {
   });
 });
 
+describe('tops and backs', () => {
+  const item = (extra: Partial<CatalogItem>): CatalogItem => ({ id: 'x', name: 'Thing', category: 'Thing', w: 30, d: 20, h: 25, ...extra });
+
+  it('gives tables, desks, storage and ottomans a top at their full height', () => {
+    expect(topOf(catalog['basic-dining-4'])).toBe(30);
+    expect(topOf(catalog['basic-coffee-rect'])).toBe(17);
+    // grouped as a table by its category alone
+    expect(topOf(catalog['ikea-stockholm-oval-walnut'])).toBe(15.75);
+    expect(topOf(catalog['secretlab-magnus-pro'])).toBe(29);
+    expect(topOf(catalog['basic-nightstand'])).toBe(24);
+    expect(topOf(catalog['basic-bookcase'])).toBe(72);
+    expect(topOf(catalog['basic-ottoman'])).toBe(17);
+    expect(topOf(catalog['basic-pouf'])).toBe(16);
+  });
+  it('gives no top to seats, beds, lamps, plants, rugs, wall pieces or tabletop things', () => {
+    const none = ['basic-sofa-3', 'offerup-curved-boucle-sofa', 'basic-dining-chair', 'basic-bench', 'secretlab-titan-evo', 'cb2-drommen-queen',
+      'basic-floor-lamp', 'basic-plant-fiddle', 'basic-mirror-floor', 'basic-rug-5x8', 'tv-4k-led', 'basic-art-large', 'basic-vase-flowers', 'basic-table-lamp'];
+    for (const id of none) expect(topOf(catalog[id]), id).toBeNull();
+  });
+  it('only gives a top to pieces standing on the floor', () => {
+    expect(topOf(item({ group: 'tables' }))).toBe(25);
+    expect(topOf(item({ group: 'tables', placement: 'surface' }))).toBeNull();
+    expect(topOf(item({ group: 'storage', placement: 'wall', mount: 'wall' }))).toBeNull();
+    expect(topOf(item({ group: 'storage', mount: 'wall' }))).toBeNull();
+    expect(topOf(item({ kind: 'ottoman', placement: 'rug' }))).toBeNull();
+    expect(topOf(item({ group: 'tables', placement: 'ceiling' }))).toBeNull();
+  });
+  it('raises an adjustable desk top with its height setting', () => {
+    expect(topOf(specFor(entry('secretlab-magnus-pro', { elev: 40 }), catalog))).toBe(40);
+  });
+  it('keeps the back of sofas, beds, storage, desks, consoles and wall pieces to the wall', () => {
+    const backed = ['offerup-curved-boucle-sofa', 'basic-sectional-left', 'basic-armchair', 'offerup-stacked-swivel-chair', 'cb2-drommen-queen',
+      'basic-bed-twin', 'basic-dresser-6', 'basic-nightstand', 'basic-bookcase', 'basic-media-console', 'secretlab-magnus-pro', 'basic-desk-48',
+      'basic-console', 'tv-4k-led', 'basic-art-large', 'basic-mirror-round', 'basic-curtains'];
+    for (const id of backed) expect(keepsBack(catalog[id]), id).toBe(true);
+    // a TV on a stand is grouped by its category
+    expect(keepsBack(item({ category: 'TV' }))).toBe(true);
+  });
+  it('lets tables, chairs, stools, lamps, plants, rugs and tabletop things keep their center', () => {
+    const centered = ['ikea-stockholm-oval-walnut', 'basic-coffee-round', 'basic-dining-4', 'basic-side-table', 'basic-dining-chair', 'basic-counter-stool',
+      'basic-desk-chair', 'secretlab-titan-evo', 'basic-ottoman', 'basic-bench', 'basic-floor-lamp', 'basic-plant-fiddle', 'basic-mirror-floor',
+      'basic-person', 'basic-rug-8x10', 'basic-vase-flowers', 'basic-table-lamp'];
+    for (const id of centered) expect(keepsBack(catalog[id]), id).toBe(false);
+  });
+  it('only keeps the back of a piece that stands on the floor or hangs on a wall', () => {
+    expect(keepsBack(item({ group: 'storage', placement: 'surface' }))).toBe(false);
+    expect(keepsBack(item({ category: 'Sofa', placement: 'rug' }))).toBe(false);
+    expect(keepsBack(item({ group: 'beds', placement: 'ceiling' }))).toBe(false);
+    // `mount: 'wall'` alone makes a wall piece
+    expect(keepsBack(item({ group: 'lighting', mount: 'wall' }))).toBe(true);
+  });
+});
+
+describe('swap options', () => {
+  const ids = (s: CatalogItem, c: Catalog = catalog) => swapOptions(s, c).map((x) => x.id);
+  const sofas = ['offerup-curved-boucle-sofa', 'basic-sofa-3', 'basic-sofa-apartment', 'basic-loveseat', 'basic-sectional-right', 'basic-sectional-left'];
+
+  it('offers the same kind of piece, itself included, real pieces first', () => {
+    expect(ids(catalog['basic-loveseat'])).toEqual(sofas);
+    expect(ids(catalog['offerup-curved-boucle-sofa'])).toEqual(sofas);
+    expect(ids(catalog['basic-coffee-round'])).toEqual(['ikea-stockholm-oval-walnut', 'basic-coffee-rect', 'basic-coffee-round']);
+  });
+  it('keeps to the category once it has two pieces', () => {
+    expect(ids(catalog['secretlab-titan-evo'])).toEqual(['secretlab-titan-evo', 'basic-desk-chair']);
+    expect(ids(catalog['basic-dining-round'])).toEqual(['basic-dining-4', 'basic-dining-6', 'basic-dining-round']);
+  });
+  it('falls back to the whole group when the category has only this piece', () => {
+    const bench = ids(catalog['basic-bench']);
+    const seats = BUILTIN_ITEMS.filter((i) => groupOf(i) === 'seating' && placementOf(i) === 'floor');
+    expect(bench).toHaveLength(seats.length);
+    expect(bench).toEqual(expect.arrayContaining(['basic-bench', 'basic-dining-chair', 'basic-sofa-3', 'basic-ottoman']));
+    expect(bench.slice(0, 3)).toEqual(['offerup-curved-boucle-sofa', 'offerup-stacked-swivel-chair', 'secretlab-titan-evo']);
+  });
+  it('offers a single option when the group has nothing else', () => {
+    expect(ids(catalog['tv-4k-led'])).toEqual(['tv-4k-led']);
+  });
+  it('only offers pieces that live in the same place', () => {
+    // two of the three mirrors hang on a wall; the leaning one stands with the other floor decor
+    expect(ids(catalog['basic-mirror-arch'])).toEqual(['basic-mirror-round', 'basic-mirror-arch']);
+    expect(ids(catalog['basic-mirror-floor'])).toEqual(['basic-plant-fiddle', 'basic-plant-palm', 'basic-plant-snake', 'basic-plant-bush', 'basic-mirror-floor', 'basic-person', 'basic-person-tall']);
+    const where = (id: string) => placementOf(catalog[id]);
+    expect(ids(catalog['basic-vase-flowers'])).toEqual(expect.arrayContaining(['basic-vase-flowers', 'basic-books', 'basic-plant-small']));
+    expect(ids(catalog['basic-vase-flowers']).every((id) => where(id) === 'surface')).toBe(true);
+    expect(ids(catalog['basic-table-lamp'])).toContain('basic-table-lamp');
+    expect(ids(catalog['basic-table-lamp']).every((id) => where(id) === 'surface')).toBe(true);
+    expect(ids(catalog['basic-curtains']).every((id) => where(id) === 'wall')).toBe(true);
+  });
+  it('puts real pieces before stand-ins and keeps catalog order within each', () => {
+    const sofa = (id: string, generic?: boolean): CatalogItem => ({ id, name: id, category: 'Sofa', w: 80, d: 36, h: 30, generic });
+    const c: Catalog = { a: sofa('a', true), b: sofa('b'), c: sofa('c', true), d: sofa('d') };
+    expect(ids(c.c, c)).toEqual(['b', 'd', 'a', 'c']);
+  });
+  it('counts your own pieces as real ones', () => {
+    const own = [{ id: 'own-sofa', name: 'My sofa', category: 'Sofa', group: 'seating' as const, w: 80, d: 35, h: 30 }];
+    const merged = mergeCatalog(BUILTIN_ITEMS, own, {});
+    expect(ids(merged['basic-sofa-3'], merged).slice(0, 3)).toEqual(['offerup-curved-boucle-sofa', 'own-sofa', 'basic-sofa-3']);
+  });
+  it('offers nothing for a piece that is not in the catalog', () => {
+    expect(swapOptions(missingItem('gone'), catalog)).toEqual([]);
+    // a sofa whose item was removed, even though other sofas remain
+    expect(swapOptions({ ...catalog['basic-sofa-3'], id: 'old-sofa' }, catalog)).toEqual([]);
+  });
+});
+
 describe('built-in data', () => {
   it('gives every stand-in a builder, a typical-size tag and distinct variant ids', () => {
-    const kinds = new Set(['sofa', 'ottoman', 'chair', 'bed', 'table', 'casegood', 'shelf', 'rug', 'lamp', 'plant', 'art', 'mirror', 'curtains', 'person']);
+    const kinds = new Set(Object.keys(KIT));
     const generic = BUILTIN_ITEMS.filter((i) => i.generic);
     expect(generic.length).toBeGreaterThanOrEqual(50);
     for (const i of generic) {

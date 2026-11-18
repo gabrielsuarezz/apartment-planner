@@ -64,6 +64,22 @@ export function roomAt(plan: Plan, x: number, y: number): Room | null {
   return best;
 }
 
+/**
+ * The built-in tops small things can be set on (counters, the island, vanities, the washer
+ * and dryer), as boxes in plan feet with their height. The heights match engine/builder.
+ */
+export function fixtureTops(plan: Plan): { x0: number; y0: number; x1: number; y1: number; top: number }[] {
+  const out: { x0: number; y0: number; x1: number; y1: number; top: number }[] = [];
+  for (const f of plan.fixtures) {
+    const box = (w: number, d: number, top: number) => out.push({ x0: f.x, y0: f.y, x1: f.x + w, y1: f.y + d, top });
+    if (f.type === 'counter') box(f.w || 0, f.d || 0, f.h || 3);
+    else if (f.type === 'island' || f.type === 'dishwasher') box(f.w || 0, f.d || 0, 3);
+    else if (f.type === 'vanity') box(f.w || 0, f.d || 0, 2.85);
+    else if (f.type === 'washer' || f.type === 'dryer') box(2.3, 2.3, 3.1);
+  }
+  return out;
+}
+
 function seededRandom(seed: number): () => number {
   let s = seed % 2147483647 || 1;
   return () => ((s = (s * 16807) % 2147483647) / 2147483647);

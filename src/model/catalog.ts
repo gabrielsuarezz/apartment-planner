@@ -34,6 +34,44 @@ export const isMounted = (s: CatalogItem): boolean => placementOf(s) === 'wall';
 /** Only floor-standing pieces get in each other's way. Rugs lie under them and the rest are off the floor. */
 export const standsOnFloor = (s: CatalogItem): boolean => placementOf(s) === 'floor';
 
+/**
+ * Height in inches of the flat top of a piece that small things can be set on: tables, desks,
+ * dressers, shelves and ottomans. Null for everything else.
+ */
+export function topOf(s: CatalogItem): number | null {
+  if (placementOf(s) !== 'floor') return null;
+  const g = groupOf(s);
+  return g === 'tables' || g === 'storage' || s.kind === 'ottoman' ? s.h : null;
+}
+
+/** Seating and tables that usually stand with their back to a wall; the rest of those groups float. */
+const BACKED_CATEGORIES = ['Sofa', 'Accent chair', 'Desk', 'Console table'];
+
+/**
+ * True for pieces that usually back onto a wall: sofas, beds, storage, desks, anything
+ * wall-hung. When one is swapped for another its back edge stays where it was; everything
+ * else (chairs, stools, tables, rugs, decor) keeps its center.
+ */
+export function keepsBack(s: CatalogItem): boolean {
+  if (isMounted(s)) return true;
+  if (placementOf(s) !== 'floor') return false;
+  const g = groupOf(s);
+  return g === 'beds' || g === 'storage' || g === 'tv' || BACKED_CATEGORIES.includes(s.category);
+}
+
+/**
+ * What a piece can be swapped for, itself included: the same kind of thing (other sofas for a
+ * sofa), or failing that the rest of its group. Real pieces come before stand-ins.
+ */
+export function swapOptions(s: CatalogItem, catalog: Catalog): CatalogItem[] {
+  const where = placementOf(s);
+  const all = Object.values(catalog).filter((x) => placementOf(x) === where);
+  let list = all.filter((x) => x.category === s.category);
+  if (list.length < 2) list = all.filter((x) => groupOf(x) === groupOf(s));
+  if (!list.some((x) => x.id === s.id)) return [];
+  return list.filter((x) => !x.generic).concat(list.filter((x) => x.generic));
+}
+
 /** First dollar figure in the free-text price, for the tray tile. */
 export function priceOf(s: CatalogItem): string {
   const m = (s.price || '').match(/\$[\d,]+(?:\.\d{2})?/);

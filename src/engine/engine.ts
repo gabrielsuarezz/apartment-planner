@@ -5,8 +5,10 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { buildApartment, buildSurroundings } from './builder.js';
 import type { Apartment, Door } from './builder.js';
 import { buildMaterials } from './materials.js';
+import { createOutline } from './outline';
 import { createPlacement } from './placement';
-import type { PointerLike } from './placement';
+import type { Cue, PointerLike } from './placement';
+import { sound } from './sound';
 import { queueThumbnails } from './thumbnails';
 import type { ThumbRequest } from './thumbnails';
 import { initVisuals } from './visuals.js';
@@ -57,6 +59,9 @@ export function createEngine(els: EngineEls) {
   stage.appendChild(renderer.domElement);
   const canvas = renderer.domElement;
   canvas.tabIndex = 0;
+  const outline = createOutline(renderer);
+  sound.setMuted(!getState().sound);
+  const playCue = (name: Cue | 'door'): void => sound.play(name);
 
   const scene = new T.Scene();
   scene.fog = new T.Fog(0xdde8ec, 220, 520);
@@ -147,6 +152,7 @@ export function createEngine(els: EngineEls) {
     Object.assign(ortho, { left: -half * a, right: half * a, top: half, bottom: -half });
     ortho.updateProjectionMatrix();
     visuals.setSize(w, h, renderer.getPixelRatio());
+    outline.setSize(w, h, renderer.getPixelRatio());
   }
 
   /* ---------- apartment build ---------- */
@@ -180,11 +186,13 @@ export function createEngine(els: EngineEls) {
 
   /* Walls stand at full height when walking and in the plan view. In the 3D view they follow
      the setting: all up, all cut low, or (cutaway) inside walls low and an outside wall up
-     only while the camera sees its room side, so the near walls never hide the rooms. */
+     only while the camera sees its room side, so the near walls never hide the rooms.
+     Upper cabinets and the like hide with a cut wall, and in the plan view, which looks down
+     on the counters the way a drawn floor plan does. */
   function applyWalls(): void {
     if (!built) return;
     let changed: boolean;
-    if (mode !== 'overview' || wallMode === 'up') changed = apt.setWalls(() => true);
+    if (mode !== 'overview' || wallMode === 'up') changed = apt.setWalls(() => true, mode !== 'plan');
     else if (wallMode === 'down') changed = apt.setWalls(() => false);
     else {
       const cx = persp.position.x, cy = persp.position.z;
@@ -226,6 +234,7 @@ export function createEngine(els: EngineEls) {
     doorState[d.key] = d.open;
     prefs.set('doors:' + plan.id, doorState);
     actions.toast(`${d.label} ${d.open ? 'opened' : 'closed'}`);
+    playCue('door');
     syncDoors();
   }
 
@@ -240,6 +249,9 @@ export function createEngine(els: EngineEls) {
     mode = m;
     orbit.enabled = m === 'overview';
     planCtl.enabled = m === 'plan';
+    if (m !== 'walk' && document.pointerLockElement === canvas) document.exitPointerLock();
+    placement.hover(null);
+    canvas.style.cursor = '';
     if (!built) rebuild();
     applyWalls();
     apt.ceiling.visible = m === 'walk';
@@ -387,8 +399,10 @@ export function createEngine(els: EngineEls) {
     ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, activeCam());
   }
-  function floorPoint(e: PointerLike): T.Vector3 | null {
+  /** Where the pointer's ray meets a level plane `height` feet up (just above the floor by default). */
+  function floorPoint(e: PointerLike, height = 0.05): T.Vector3 | null {
     setRay(e);
+    floorPlane.constant = -height;
     const p = new T.Vector3();
     return ray.ray.intersectPlane(floorPlane, p) ? p : null;
   }
@@ -398,6 +412,7 @@ export function createEngine(els: EngineEls) {
     labelLayer: els.clearLabels,
     getMode: () => mode,
     wallColliders: () => (built ? apt.colliders : []),
+    cue: (name) => playCue(name),
     viewCenter() {
       const t = mode === 'plan' ? planCtl.target : orbit.target;
       return [Math.max(B.x0 + 3, Math.min(B.x1 - 3, t.x)), Math.max(B.y0 + 3, Math.min(B.y1 - 3, t.z))];
@@ -421,6 +436,7 @@ export function createEngine(els: EngineEls) {
       orbit.enabled = false;
       planCtl.enabled = false;
       canvas.setPointerCapture(e.pointerId);
+      canvas.style.cursor = 'grabbing';
     }
   }, { capture: true });
   function endFurnDrag(): void {
@@ -428,23 +444,61 @@ export function createEngine(els: EngineEls) {
     furnDrag = false;
     orbit.enabled = mode === 'overview';
     planCtl.enabled = mode === 'plan';
+    canvas.style.cursor = '';
   }
+
+  /* Walking with a mouse: a click hands the mouse to the view for looking around, until Esc.
+     Touch, and browsers that refuse, keep drag-to-look. */
+  const canLock = typeof canvas.requestPointerLock === 'function' && !window.matchMedia('(pointer: coarse)').matches;
+  let lockRefused = false;
+  let lockClick = false;
+  const looking = (): boolean => document.pointerLockElement === canvas;
+  function lockPointer(): void {
+    try {
+      const r = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+      if (r && typeof r.catch === 'function') r.catch(() => { lockRefused = true; });
+    } catch {
+      lockRefused = true;
+    }
+  }
+  const LOOK = 0.0022;
 
   on(canvas, 'pointerdown', (e: PointerEvent) => {
     down = { x: e.clientX, y: e.clientY, t: performance.now(), lx: e.clientX, ly: e.clientY, id: e.pointerId };
-    if (mode === 'walk') canvas.setPointerCapture(e.pointerId);
+    lockClick = false;
+    if (mode !== 'walk' || looking()) return;
+    if (canLock && !lockRefused && e.pointerType === 'mouse' && e.button === 0) {
+      // this click only takes the mouse; it does not also open a door
+      lockClick = true;
+      lockPointer();
+      return;
+    }
+    // keep drag-to-look going when the pointer strays off the canvas
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* the browser may refuse; looking still works */ }
   });
   on(canvas, 'pointermove', (e: PointerEvent) => {
     if (furnDrag) { placement.pointerMove(e); return; }
-    if (mode === 'walk' && down && down.id === e.pointerId) {
-      player.yaw -= (e.clientX - down.lx) * 0.0045;
-      player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch - (e.clientY - down.ly) * 0.0045));
-      down.lx = e.clientX; down.ly = e.clientY;
+    if (mode === 'walk') {
+      if (looking()) {
+        player.yaw -= e.movementX * LOOK;
+        player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch - e.movementY * LOOK));
+      } else if (down && down.id === e.pointerId) {
+        player.yaw -= (e.clientX - down.lx) * 0.0045;
+        player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch - (e.clientY - down.ly) * 0.0045));
+        down.lx = e.clientX; down.ly = e.clientY;
+      }
+    } else if (!down && !measure.on && e.pointerType === 'mouse') {
+      canvas.style.cursor = placement.hover(e) ? 'grab' : '';
     }
     if (measure.on && measure.a && !measure.done) {
       const p = floorPoint(e);
       if (p) drawMeasure(measure.a, snap(measure.a, p));
     }
+  });
+  on(canvas, 'pointerleave', () => {
+    if (furnDrag) return;
+    placement.hover(null);
+    canvas.style.cursor = '';
   });
   on(canvas, 'pointerup', (e: PointerEvent) => {
     if (furnDrag) { endFurnDrag(); down = null; return; }
@@ -452,9 +506,13 @@ export function createEngine(els: EngineEls) {
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     const quick = performance.now() - down.t < 450;
     down = null;
-    if (moved > 6 || !quick) return;
+    if (moved > 6 || !quick || lockClick) return;
     if (measure.on) { measureClick(e); return; }
-    setRay(e);
+    // while the view has the mouse, clicks act on whatever is under the crosshair
+    if (looking()) {
+      const r = canvas.getBoundingClientRect();
+      setRay({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+    } else setRay(e);
     const hit = ray.intersectObjects(apt.clickables, false).find((h) => shown(h.object));
     if (hit && hit.object.userData.door) toggleDoor(hit.object.userData.door as Door);
     else placement.deselect();
@@ -792,6 +850,7 @@ export function createEngine(els: EngineEls) {
     }
     if (s.light !== prev.light) visuals.applyPreset(s.light);
     if (s.hq !== prev.hq) visuals.setQuality(s.hq);
+    if (s.sound !== prev.sound) sound.setMuted(!s.sound);
     if (s.measureOn !== prev.measureOn) setMeasure(s.measureOn);
   });
 
@@ -821,6 +880,7 @@ export function createEngine(els: EngineEls) {
       renderer.setPixelRatio(ratio);
       renderer.setSize(stage.clientWidth, stage.clientHeight);
       visuals.setSize(stage.clientWidth, stage.clientHeight, ratio);
+      outline.setSize(stage.clientWidth, stage.clientHeight, ratio);
     }
   }
 
@@ -844,9 +904,17 @@ export function createEngine(els: EngineEls) {
     } else if (mode === 'plan') planCtl.update();
     else orbit.update();
     if (measure.on || mode !== 'walk') updateLabels();
-    placement.update(activeCam(), stage.clientWidth, stage.clientHeight);
+    placement.update(activeCam(), stage.clientWidth, stage.clientHeight, dt);
     if (shadowDirty) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
     visuals.render(activeCam(), dt, now);
+    if (mode !== 'walk') {
+      const lit = placement.highlights();
+      outline.render(
+        activeCam(),
+        lit.selected.length ? { objects: lit.selected, color: 0x17a89f, rim: 1, fill: 0.1 } : null,
+        lit.hover.length ? { objects: lit.hover, color: 0xa6e6df, rim: 0.85, fill: 0.05 } : null
+      );
+    }
     adaptResolution(now, dt);
     raf = requestAnimationFrame(frame);
   }
@@ -858,7 +926,7 @@ export function createEngine(els: EngineEls) {
 
   return {
     /** Handles for tuning and tests; nothing in the app depends on this. */
-    debug: { scene, renderer, visuals, sun, hemi, fill, pointLights, cameras: { persp, ortho, walkCam }, get apt() { return apt; } },
+    debug: { scene, renderer, visuals, placement, sun, hemi, fill, pointLights, cameras: { persp, ortho, walkCam }, get apt() { return apt; } },
     focusRoom,
     resetView(): void {
       if (mode === 'overview') homeOverview();
@@ -900,6 +968,8 @@ export function createEngine(els: EngineEls) {
       themeWatch.disconnect();
       sizeWatch.disconnect();
       placement.dispose();
+      outline.dispose();
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
       orbit.dispose();
       planCtl.dispose();
       els.labels.textContent = '';

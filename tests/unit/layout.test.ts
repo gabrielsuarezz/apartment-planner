@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import type { Catalog } from '../../src/model/catalog';
-import { alignTo, clearances, elevated, footprint, furnitureColliders, obstacles, rotated, seedEntries, snapFlush, snapToGrid, snapToWall } from '../../src/model/layout';
+import { frontOf } from '../../src/model/geometry';
+import { alignTo, clearances, elevated, footprint, furnitureColliders, obstacles, rotated, seedEntries, snapFlush, snapToGrid, snapToWall, swapped, wrapRot } from '../../src/model/layout';
 import type { Collider } from '../../src/model/layout';
-import type { Entry } from '../../src/model/types';
+import type { Entry, Variant } from '../../src/model/types';
 import { fmt, fmtShort, inches } from '../../src/model/units';
 
 const catalog: Catalog = {
   table: { id: 'table', name: 'Table', category: 'Table', w: 60, d: 24, h: 30 },
   stool: { id: 'stool', name: 'Stool', category: 'Stool', w: 12, d: 12, h: 18 },
   tv: { id: 'tv', name: 'TV', category: 'TV', mount: 'wall', w: 48, d: 2.4, h: 28, defaultElev: 42 },
-  desk: { id: 'desk', name: 'Desk', category: 'Desk', w: 59, d: 27, h: 29, heightRange: [25.6, 49.2], defaultElev: 29 }
+  desk: { id: 'desk', name: 'Desk', category: 'Desk', w: 59, d: 27, h: 29, heightRange: [25.6, 49.2], defaultElev: 29 },
+  rug: { id: 'rug', name: 'Rug', category: 'Rug', placement: 'rug', w: 96, d: 120, h: 0.5 },
+  vase: { id: 'vase', name: 'Vase', category: 'Tabletop', placement: 'surface', w: 8, d: 8, h: 12 },
+  pendant: { id: 'pendant', name: 'Pendant', category: 'Pendant', placement: 'ceiling', w: 16, d: 16, h: 14, defaultElev: 72 },
+  flush: { id: 'flush', name: 'Flush light', category: 'Ceiling light', placement: 'ceiling', w: 14, d: 14, h: 5 }
 };
 const at = (item: string, x: number, y: number, rot = 0, uid = item): Entry => ({ uid, item, x, y, rot });
 
@@ -70,6 +75,39 @@ describe('obstacles', () => {
   });
   it('lets wall-mounted pieces ignore furniture', () => {
     expect(obstacles(entries[2], entries, catalog, [])).toHaveLength(0);
+  });
+});
+
+describe('obstacles by where a piece lives', () => {
+  const walls: Collider[] = [
+    { kind: 'seg', ax: 0, ay: 0, bx: 20, by: 0, r: 0.25 },
+    { kind: 'seg', ax: 0, ay: 0, bx: 5, by: 5, r: 0.2 },
+    { kind: 'box', x0: 15, y0: 5, x1: 18, y1: 8 }
+  ];
+  const room = [at('table', 10, 10), at('stool', 3, 3), at('tv', 10, 0.4), at('rug', 10, 10), at('vase', 10, 10), at('pendant', 10, 10), at('table', 14, 12, 0, 'table2')];
+  const seen = (self: Entry) => obstacles(self, room, catalog, walls).map((b) => (b.wall ? 'wall' : b.obb ? `piece@${b.obb.cx},${b.obb.cy}` : 'fixture'));
+
+  it('stops a floor piece at walls, fixtures and the other floor pieces', () => {
+    expect(seen(room[0])).toEqual(['wall', 'wall', 'fixture', 'piece@3,3', 'piece@14,12']);
+    expect(seen(room[6])).toEqual(['wall', 'wall', 'fixture', 'piece@10,10', 'piece@3,3']);
+  });
+  it('stops a rug at walls and fixtures but lets it lie under furniture', () => {
+    expect(seen(room[3])).toEqual(['wall', 'wall', 'fixture']);
+  });
+  it('stops wall, tabletop and hanging pieces at walls only', () => {
+    expect(seen(room[2])).toEqual(['wall', 'wall']);
+    expect(seen(room[4])).toEqual(['wall', 'wall']);
+    expect(seen(room[5])).toEqual(['wall', 'wall']);
+  });
+  it('keeps the true shape of an angled wall for every kind of piece', () => {
+    for (const self of [room[0], room[3], room[4], room[5]]) {
+      const angled = obstacles(self, room, catalog, walls).filter((b) => b.angled);
+      expect(angled).toHaveLength(1);
+      expect(angled[0].obb!.hd).toBeCloseTo(0.2);
+    }
+  });
+  it('treats a piece whose item is missing as a floor piece', () => {
+    expect(seen(at('gone', 1, 1))).toEqual(['wall', 'wall', 'fixture', 'piece@10,10', 'piece@3,3', 'piece@14,12']);
   });
 });
 
@@ -178,6 +216,37 @@ describe('edits', () => {
   });
   it('has no height setting for ordinary pieces', () => {
     expect(elevated(at('table', 0, 0), catalog, { ceiling: 9 }, 2)).toBeNull();
+    expect(elevated(at('vase', 0, 0), catalog, { ceiling: 9 }, 2)).toBeNull();
+  });
+  it('hangs a ceiling piece at least 2 ft off the floor and 4 in below the ceiling', () => {
+    const plan = { ceiling: 9 };
+    expect(elevated(at('pendant', 0, 0), catalog, plan, 2)).toBe(74);
+    expect(elevated({ ...at('pendant', 0, 0), elev: 200 }, catalog, plan, 2)).toBe(9 * 12 - 14 - 4);
+    expect(elevated({ ...at('pendant', 0, 0), elev: 25 }, catalog, plan, -2)).toBe(24);
+    expect(elevated({ ...at('pendant', 0, 0), elev: 90 }, catalog, plan, 0)).toBe(90);
+    expect(elevated({ ...at('pendant', 0, 0), elev: 90 }, catalog, { ceiling: 8 }, 0)).toBe(8 * 12 - 14 - 4);
+  });
+  it('has no height setting for a ceiling piece that does not offer one', () => {
+    expect(elevated(at('flush', 0, 0), catalog, { ceiling: 9 }, 2)).toBeNull();
+  });
+  it('brings any angle into -180..180 without snapping', () => {
+    expect(wrapRot(0)).toBe(0);
+    expect(wrapRot(37.5)).toBe(37.5);
+    expect(wrapRot(-90)).toBe(-90);
+    expect(wrapRot(179.5)).toBe(179.5);
+    expect(wrapRot(190)).toBe(-170);
+    expect(wrapRot(-190)).toBe(170);
+    expect(wrapRot(360)).toBe(0);
+    expect(wrapRot(397.5)).toBe(37.5);
+    expect(wrapRot(725)).toBe(5);
+    expect(wrapRot(-725)).toBe(-5);
+    expect(wrapRot(10.1)).toBeCloseTo(10.1);
+  });
+  it('lands half a turn on -180, the same as a rotation step', () => {
+    expect(wrapRot(180)).toBe(-180);
+    expect(wrapRot(-180)).toBe(-180);
+    expect(wrapRot(540)).toBe(-180);
+    expect(wrapRot(180)).toBe(rotated(165, 15));
   });
   it('gives every seeded piece its own id', () => {
     const seeded = seedEntries([{ id: 'a', item: 'table', x: 1, y: 2, rot: 0 }, { id: 'b', item: 'stool', x: 3, y: 4, rot: 90 }]);
@@ -187,6 +256,94 @@ describe('edits', () => {
   it('insets furniture slightly for walking', () => {
     const [c] = furnitureColliders([at('table', 10, 10)], catalog);
     expect(c).toMatchObject({ kind: 'box', x0: 7.55, x1: 12.45, furniture: true });
+  });
+});
+
+describe('swapping one piece for another', () => {
+  const color = (id: string): Variant => ({ id, name: id, swatch: '#888888', finish: { body: 'paint:#888888' } });
+  const items: Catalog = {
+    sofa: { id: 'sofa', name: 'Sofa', category: 'Sofa', w: 84, d: 36, h: 33, variants: [color('oat'), color('navy')] },
+    loveseat: { id: 'loveseat', name: 'Loveseat', category: 'Sofa', w: 60, d: 30, h: 33, variants: [color('navy'), color('rust')] },
+    sectional: { id: 'sectional', name: 'Sectional', category: 'Sofa', w: 104, d: 64, h: 33 },
+    coffee: { id: 'coffee', name: 'Coffee table', category: 'Coffee table', w: 48, d: 24, h: 17 },
+    round: { id: 'round', name: 'Round coffee table', category: 'Coffee table', w: 36, d: 36, h: 16 },
+    chair: { id: 'chair', name: 'Desk chair', category: 'Desk chair', w: 26, d: 26, h: 40, sizes: { S: { w: 24, d: 24, h: 38 }, L: { w: 28, d: 28, h: 42 } }, defaultSize: 'L' },
+    chair2: { id: 'chair2', name: 'Other desk chair', category: 'Desk chair', w: 25, d: 25, h: 40, sizes: { S: { w: 23, d: 23, h: 38 }, M: { w: 25, d: 25, h: 40 } }, defaultSize: 'M' },
+    stool: { id: 'stool', name: 'Desk stool', category: 'Desk chair', w: 16, d: 16, h: 24 },
+    desk: { id: 'desk', name: 'Desk', category: 'Desk', w: 59, d: 27, h: 29, heightRange: [25, 49], defaultElev: 29 },
+    desk2: { id: 'desk2', name: 'Other desk', category: 'Desk', w: 48, d: 24, h: 28, heightRange: [24, 50], defaultElev: 28 },
+    tv: { id: 'tv', name: 'TV', category: 'TV', mount: 'wall', w: 57.2, d: 2.4, h: 32.8, defaultElev: 42 },
+    art: { id: 'art', name: 'Print', category: 'Wall art', placement: 'wall', mount: 'wall', w: 36, d: 1.5, h: 48, defaultElev: 57 },
+    shelf: { id: 'shelf', name: 'Wall shelf', category: 'Shelf', group: 'storage', placement: 'wall', mount: 'wall', w: 36, d: 8, h: 1.5 },
+    drum: { id: 'drum', name: 'Drum pendant', category: 'Pendant light', placement: 'ceiling', w: 20, d: 20, h: 11, defaultElev: 84 },
+    globe: { id: 'globe', name: 'Globe pendant', category: 'Pendant light', placement: 'ceiling', w: 12, d: 12, h: 15, defaultElev: 84 }
+  };
+  // the middle of a placed piece's back edge
+  const back = (e: Entry) => {
+    const [fx, fy] = frontOf(e.rot);
+    const d = items[e.item].d / 12;
+    return [e.x - (fx * d) / 2, e.y - (fy * d) / 2];
+  };
+
+  it('keeps the uid, starting-layout id, spot and facing of a piece that floats', () => {
+    const e: Entry = { uid: 'u1', id: 'seed-1', item: 'coffee', x: 10, y: 12, rot: 30 };
+    expect(swapped(e, 'round', items)).toEqual({ uid: 'u1', id: 'seed-1', item: 'round', x: 10, y: 12, rot: 30 });
+  });
+  it('gives no id to a piece that did not come from the starting layout', () => {
+    expect(swapped(at('coffee', 10, 12), 'round', items)).not.toHaveProperty('id');
+  });
+  it('keeps the back edge of a piece that backs onto a wall, whatever its rotation', () => {
+    for (const rot of [0, 90, -90, 180, 45, -135]) {
+      const e = at('sofa', 10, 10, rot);
+      for (const to of ['loveseat', 'sectional']) {
+        const n = swapped(e, to, items);
+        expect(n.rot).toBe(rot);
+        const [bx, by] = back(n), [ax, ay] = back(e);
+        expect(bx, `${to} at ${rot}`).toBeCloseTo(ax);
+        expect(by, `${to} at ${rot}`).toBeCloseTo(ay);
+      }
+    }
+  });
+  it('moves the center by half the change in depth', () => {
+    // backed onto the north wall: a shallower loveseat pulls back 3 in, a deep sectional comes forward 14 in
+    expect(swapped(at('sofa', 10, 10), 'loveseat', items)).toMatchObject({ x: 10, y: 9.75 });
+    expect(swapped(at('sofa', 10, 10), 'sectional', items).y).toBeCloseTo(10 + 14 / 12);
+    // a TV on an east wall, facing west, swapped for a thinner print stays against the wall
+    expect(swapped(at('tv', 26.7, 15, -90), 'art', items).x).toBeCloseTo(26.7 + 0.45 / 12);
+  });
+  it('keeps the center when only one of the two backs onto a wall', () => {
+    expect(swapped(at('sofa', 10, 10, 90), 'coffee', items)).toMatchObject({ x: 10, y: 10, rot: 90 });
+    expect(swapped(at('coffee', 10, 10, 90), 'sofa', items)).toMatchObject({ x: 10, y: 10, rot: 90 });
+  });
+  it('carries the color only when the new item offers the same one', () => {
+    expect(swapped({ ...at('sofa', 0, 0), variant: 'navy' }, 'loveseat', items).variant).toBe('navy');
+    expect(swapped({ ...at('sofa', 0, 0), variant: 'oat' }, 'loveseat', items)).not.toHaveProperty('variant');
+    expect(swapped({ ...at('sofa', 0, 0), variant: 'navy' }, 'sectional', items)).not.toHaveProperty('variant');
+  });
+  it('starts the new item at its own default size', () => {
+    expect(swapped({ ...at('chair', 0, 0), size: 'S' }, 'chair2', items).size).toBe('M');
+    expect(swapped({ ...at('chair', 0, 0), size: 'S' }, 'stool', items)).not.toHaveProperty('size');
+    expect(swapped(at('stool', 0, 0), 'chair', items).size).toBe('L');
+  });
+  it('carries a hanging height from one wall piece to another', () => {
+    expect(swapped({ ...at('tv', 0, 0), elev: 50 }, 'art', items).elev).toBe(50);
+    expect(swapped({ ...at('art', 0, 0), elev: 64 }, 'tv', items).elev).toBe(64);
+    // a piece left at its default height takes the new piece's default
+    expect(swapped(at('tv', 0, 0), 'art', items)).not.toHaveProperty('elev');
+  });
+  it('carries the height between two hanging lights and between two adjustable desks', () => {
+    expect(swapped({ ...at('drum', 0, 0), elev: 66 }, 'globe', items).elev).toBe(66);
+    expect(swapped({ ...at('desk', 0, 0), elev: 40 }, 'desk2', items).elev).toBe(40);
+  });
+  it('drops the height setting unless both pieces are set the same way and the new one has one', () => {
+    expect(swapped({ ...at('tv', 0, 0), elev: 50 }, 'shelf', items)).not.toHaveProperty('elev');
+    expect(swapped({ ...at('tv', 0, 0), elev: 50 }, 'drum', items)).not.toHaveProperty('elev');
+    expect(swapped({ ...at('drum', 0, 0), elev: 66 }, 'tv', items)).not.toHaveProperty('elev');
+  });
+  it('returns the same entry for the same item or one that is not in the catalog', () => {
+    const e = at('sofa', 10, 10);
+    expect(swapped(e, 'sofa', items)).toBe(e);
+    expect(swapped(e, 'nope', items)).toBe(e);
   });
 });
 

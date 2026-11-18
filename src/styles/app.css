@@ -253,6 +253,18 @@ button:focus-visible, summary:focus-visible, canvas:focus-visible {
 .tools .sep { width: 1px; align-self: stretch; background: var(--line); margin: 3px 4px; }
 .seg { display: flex; align-items: center; gap: 2px; }
 .seg .seg-label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding: 0 4px 0 8px; }
+.grid-pick { display: flex; align-items: center; }
+.grid-pick select {
+  height: 30px;
+  padding: 0 4px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  font-size: 13px;
+}
 body[data-mode="walk"] .walls-only, body[data-mode="plan"] .walls-only { display: none; }
 body[data-mode="walk"] #measure-btn { display: none; }
 
@@ -430,6 +442,11 @@ body[data-mode="walk"] .rooms { display: none; }
 .ic-size button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .ic-size button:not(.link-btn):not([aria-pressed="true"]):hover { background: var(--accent-soft); }
 .ic-size .link-btn { margin-left: 6px; }
+.ic-swap { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ic-swap button { flex: none; width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--line); font-size: 16px; line-height: 1; font-weight: 600; }
+.ic-swap button:hover { background: var(--accent-soft); }
+.ic-swap select { flex: 1; min-width: 0; height: 28px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; font-size: 12.5px; }
+.ic-swap-count { flex: none; font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
 .ic-mount { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; }
 .ic-steps { display: flex; gap: 4px; }
 .ic-steps button { padding: 4px 9px; border-radius: 6px; border: 1px solid var(--line); font-weight: 600; font-size: 12.5px; }
@@ -558,11 +575,17 @@ body[data-mode="walk"] #catalog, body[data-mode="walk"] #furnish-btn { display: 
   .modes { justify-content: stretch; }
   .modes button { flex: 1; padding: 8px 6px; }
   #room-list { max-height: 22vh; }
-  #item-card { top: auto; bottom: 64px; left: 16px; right: 16px; width: auto; max-height: 45%; }
+  #item-card { top: auto; bottom: 68px; left: 16px; right: 16px; width: auto; max-height: 52%; }
+  /* the card needs the room more than the plan panel does */
+  body[data-card="open"] .side { display: none; }
   #hint { display: none; }
   #minimap { width: 140px; }
   body[data-mode="walk"] .side { display: none; }
   .tools .seg-label { display: none; }
+  /* one row that scrolls sideways, so the toolbar never grows over the card */
+  .tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .tools::-webkit-scrollbar { display: none; }
+  .tools > * { flex: none; }
   #measure-readout { right: 16px; bottom: 116px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

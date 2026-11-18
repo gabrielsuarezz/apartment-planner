@@ -96,11 +96,50 @@ const storage: CatalogItem[] = [
   basic({ id: 'basic-wardrobe', name: 'Wardrobe', ...g('storage', 'Wardrobe'), kind: 'casegood', w: 40, d: 22, h: 78, params: { cols: 2, rows: 1, fronts: 'doors', legs: 'plinth' }, variants: woods('body', 'fronts') })
 ];
 
+// Hanging lights. Their height setting (elev) is how far the bottom of the light is off the floor;
+// the size is the light itself, and the cord runs up to whatever ceiling the room has.
+const HANGS = 'Hangs from the ceiling. Raise and Lower set how far its bottom is off the floor: usually 30 to 36 in above a dining tabletop, and at least 7 ft over a walkway.';
+const OVER_TABLE = `${HANGS} It starts 36 in above a standard 30 in dining table.`;
+const OVERHEAD = `${HANGS} It starts at 7 ft, clear of heads in a living area or walkway.`;
+const pendant = { ...g('lighting', 'Pendant light'), kind: 'pendant', placement: 'ceiling' as const };
+const pendants: CatalogItem[] = [
+  basic({ id: 'basic-pendant-drum', name: 'Drum pendant, 20 in', ...pendant, defaultElev: 84, w: 20, d: 20, h: 11, params: { style: 'drum' }, variants: [
+    v('ivory', 'Ivory linen', '#ece6d9', { shade: 'fabric:#ece6d9:linen', metal: 'metal:white' }),
+    v('oatmeal', 'Oatmeal linen, brass', '#d8d0c0', { shade: 'fabric:#d8d0c0:linen', metal: 'metal:brass' }),
+    v('charcoal', 'Charcoal linen', '#4a4a4c', { shade: 'fabric:#4a4a4c:linen', metal: 'metal:black' }),
+    v('navy', 'Navy linen, brass', '#2c3e57', { shade: 'fabric:#2c3e57:linen', metal: 'metal:brass' })
+  ], notes: OVERHEAD }),
+  basic({ id: 'basic-pendant-globe', name: 'Globe pendant, 12 in', ...pendant, defaultElev: 84, w: 12, d: 12, h: 15, params: { style: 'globe' }, variants: [
+    v('opal-brass', 'Opal glass, brass', '#b8935a', { shade: 'paper:#f6f2ea', metal: 'metal:brass' }),
+    v('opal-black', 'Opal glass, black', '#1d1e20', { shade: 'paper:#f6f2ea', metal: 'metal:black' }),
+    v('opal-chrome', 'Opal glass, chrome', '#dfe3e6', { shade: 'paper:#f6f2ea', metal: 'metal:chrome' }),
+    v('clear-brass', 'Clear glass, brass', '#cfe3ea', { shade: 'glass', metal: 'metal:brass' })
+  ], notes: `${OVERHEAD} The height includes the fitter that holds the glass.` }),
+  basic({ id: 'basic-pendant-dome', name: 'Dome pendant, 16 in', ...pendant, defaultElev: 66, w: 16, d: 16, h: 10, params: { style: 'dome' }, variants: [
+    v('black', 'Black', '#1d1e20', { shade: 'metal:black', metal: 'metal:black' }),
+    v('white', 'White', '#f1f0ec', { shade: 'metal:white', metal: 'metal:white' }),
+    v('brass', 'Brass', '#b8935a', { shade: 'metal:brass', metal: 'metal:brass' }),
+    v('sage', 'Sage, brass', '#93a48c', { shade: 'paint:#93a48c', metal: 'metal:brass' })
+  ], notes: OVER_TABLE }),
+  basic({ id: 'basic-pendant-cone', name: 'Cone pendant, 12 in', ...pendant, defaultElev: 66, w: 12, d: 12, h: 13, params: { style: 'cone' }, variants: [
+    v('black', 'Black metal', '#1d1e20', { shade: 'metal:black', metal: 'metal:black' }),
+    v('white', 'White metal', '#f1f0ec', { shade: 'metal:white', metal: 'metal:white' }),
+    v('brass', 'Brass', '#b8935a', { shade: 'metal:brass', metal: 'metal:brass' }),
+    v('paper', 'White paper', '#f4ead8', { shade: 'paper:#f4ead8', metal: 'metal:white' })
+  ], notes: `${OVER_TABLE} Over a kitchen island it is often hung in twos or threes.` }),
+  basic({ id: 'basic-pendant-linear', name: 'Linear pendant, 48 in', ...pendant, defaultElev: 66, w: 48, d: 5, h: 3, params: { style: 'linear' }, variants: [
+    v('black', 'Black', '#1d1e20', { shade: 'metal:black', metal: 'metal:black' }),
+    v('brass', 'Brass', '#b8935a', { shade: 'metal:brass', metal: 'metal:brass' }),
+    v('white', 'White', '#f1f0ec', { shade: 'metal:white', metal: 'metal:white' })
+  ], notes: `${OVER_TABLE} At 48 in long it suits a 72 in table for six. It hangs from two thin cables.` })
+];
+
 const lighting: CatalogItem[] = [
   basic({ id: 'basic-floor-lamp', name: 'Floor lamp', ...g('lighting', 'Floor lamp'), kind: 'lamp', w: 15, d: 15, h: 62, params: { style: 'floor' }, variants: [v('black', 'Black', '#1d1e20', { base: 'metal:black' }), v('brass', 'Brass', '#b8935a', { base: 'metal:brass' }), v('white', 'White', '#f1f0ec', { base: 'metal:white' })] }),
   basic({ id: 'basic-arc-lamp', name: 'Arc floor lamp', ...g('lighting', 'Floor lamp'), kind: 'lamp', w: 60, d: 14, h: 78, params: { style: 'arc', shade: 'cone' }, variants: [v('brass', 'Brass', '#b8935a', { base: 'stone:marble', shade: 'paper:#f4ead8' }), v('black', 'Black', '#1d1e20', { base: 'stone:black', shade: 'paper:#ece5d6' })], notes: 'The base sits at one end and the shade hangs over the other.' }),
   basic({ id: 'basic-tripod-lamp', name: 'Tripod floor lamp', ...g('lighting', 'Floor lamp'), kind: 'lamp', w: 22, d: 22, h: 60, params: { style: 'tripod' }, variants: woods('base') }),
-  basic({ id: 'basic-table-lamp', name: 'Table lamp', ...g('lighting', 'Table lamp'), kind: 'lamp', w: 13, d: 13, h: 24, params: { style: 'table' }, variants: [v('cream', 'Cream ceramic', '#e9e4da', { base: 'ceramic:#e9e4da' }), v('navy', 'Navy ceramic', '#2c3e57', { base: 'ceramic:#2c3e57' }), v('sage', 'Sage ceramic', '#93a48c', { base: 'ceramic:#93a48c' })] })
+  basic({ id: 'basic-table-lamp', name: 'Table lamp', ...g('lighting', 'Table lamp'), kind: 'lamp', placement: 'surface', w: 13, d: 13, h: 24, params: { style: 'table' }, variants: [v('cream', 'Cream ceramic', '#e9e4da', { base: 'ceramic:#e9e4da' }), v('navy', 'Navy ceramic', '#2c3e57', { base: 'ceramic:#2c3e57' }), v('sage', 'Sage ceramic', '#93a48c', { base: 'ceramic:#93a48c' })] }),
+  ...pendants
 ];
 
 const rugColors = (): Variant[] => [
@@ -150,4 +189,48 @@ const decor: CatalogItem[] = [
   basic({ id: 'basic-person-tall', name: 'Person, 6 ft', ...g('decor', 'For scale'), kind: 'person', w: 21, d: 12, h: 72, notes: 'A figure to judge scale by.' })
 ];
 
-export const basics: CatalogItem[] = [...seating, ...beds, ...tables, ...storage, ...lighting, ...rugs, ...decor];
+// Small things that rest on a table, shelf or counter (or on the floor when nothing is under them).
+const SITS = 'Sits on whatever is under it: a table, a shelf, a counter.';
+const vessels = (): Variant[] => [
+  v('cream', 'Cream', '#e9e4da', { body: 'ceramic:#e9e4da' }),
+  v('black', 'Matte black', '#26272a', { body: 'paint:#26272a' }),
+  v('terracotta', 'Terracotta', '#b86b4b', { body: 'paint:#b86b4b' }),
+  v('sage', 'Sage', '#93a48c', { body: 'ceramic:#93a48c' }),
+  v('glass', 'Clear glass', '#cfe3ea', { body: 'glass' })
+];
+const tabletop: CatalogItem[] = [
+  basic({ id: 'basic-plant-small', name: 'Small potted plant', ...g('decor', 'Tabletop'), kind: 'houseplant', placement: 'surface', w: 9, d: 9, h: 11, variants: plantPots(), notes: SITS }),
+  basic({ id: 'basic-vase-branches', name: 'Vase with branches', ...g('decor', 'Tabletop'), kind: 'vase', placement: 'surface', w: 14, d: 14, h: 26, params: { shape: 'bottle', stems: 'branches' }, variants: vessels(), notes: SITS }),
+  basic({ id: 'basic-vase-flowers', name: 'Vase of flowers', ...g('decor', 'Tabletop'), kind: 'vase', placement: 'surface', w: 10, d: 10, h: 15, params: { shape: 'round', stems: 'flowers' }, variants: [
+    v('white', 'White blooms', '#f1ede4', { blooms: 'paint:#f1ede4' }),
+    v('pink', 'Pink blooms', '#e3a6a6', { blooms: 'paint:#e3a6a6' }),
+    v('yellow', 'Yellow blooms', '#e6c35a', { blooms: 'paint:#e6c35a' }),
+    v('red', 'Red blooms', '#b3423a', { blooms: 'paint:#b3423a', body: 'paint:#26272a' })
+  ], notes: SITS }),
+  basic({ id: 'basic-vase-pampas', name: 'Vase with pampas grass', ...g('decor', 'Tabletop'), kind: 'vase', placement: 'surface', w: 14, d: 14, h: 30, params: { shape: 'cylinder', stems: 'grass' }, variants: vessels(), notes: SITS }),
+  basic({ id: 'basic-vase', name: 'Vase, empty', ...g('decor', 'Tabletop'), kind: 'vase', placement: 'surface', w: 7, d: 7, h: 11, params: { shape: 'round', stems: 'none' }, variants: vessels(), notes: SITS }),
+  basic({ id: 'basic-books', name: 'Stack of books', ...g('decor', 'Tabletop'), kind: 'books', placement: 'surface', w: 12, d: 9, h: 4.5, params: { count: 3 }, variants: [
+    v('neutral', 'Neutral', '#e6d5bd', { a: 'paint:#3d4a52', b: 'paint:#e6d5bd', c: 'paint:#8a8f7a' }),
+    v('blue', 'Blues', '#2f4858', { a: 'paint:#2f4858', b: 'paint:#7fa3a0', c: 'paint:#dfe6e3' }),
+    v('warm', 'Warm', '#b86b4b', { a: 'paint:#b86b4b', b: 'paint:#e6c9a0', c: 'paint:#6a3a26' }),
+    v('mono', 'Black and white', '#2a2a2a', { a: 'paint:#2a2a2a', b: 'paint:#f1efea', c: 'paint:#8d8a84' })
+  ], notes: SITS }),
+  basic({ id: 'basic-bowl', name: 'Decorative bowl', ...g('decor', 'Tabletop'), kind: 'bowl', placement: 'surface', w: 12, d: 12, h: 4, variants: [
+    v('walnut', 'Walnut', '#7b5034', { body: 'wood:walnut' }),
+    v('marble', 'Marble', '#f1efea', { body: 'stone:marble' }),
+    v('black', 'Black', '#26272a', { body: 'ceramic:#26272a' }),
+    v('cream', 'Cream', '#e9e4da', { body: 'ceramic:#e9e4da' })
+  ], notes: SITS }),
+  basic({ id: 'basic-fruit-bowl', name: 'Fruit bowl', ...g('decor', 'Tabletop'), kind: 'bowl', placement: 'surface', w: 12, d: 12, h: 6.5, params: { fill: 'fruit' }, variants: [
+    v('walnut', 'Walnut', '#7b5034', { body: 'wood:walnut' }),
+    v('cream', 'Cream', '#e9e4da', { body: 'ceramic:#e9e4da' }),
+    v('marble', 'Marble', '#f1efea', { body: 'stone:marble' })
+  ], notes: SITS }),
+  basic({ id: 'basic-candles', name: 'Candles on a tray', ...g('decor', 'Tabletop'), kind: 'candles', placement: 'surface', w: 11, d: 5, h: 8, params: { count: 3 }, variants: [
+    v('brass', 'Brass tray', '#b8935a', { tray: 'metal:brass' }),
+    v('black', 'Black tray', '#1d1e20', { tray: 'metal:black' }),
+    v('marble', 'Marble tray', '#f1efea', { tray: 'stone:marble' })
+  ], notes: SITS })
+];
+
+export const basics: CatalogItem[] = [...seating, ...beds, ...tables, ...storage, ...lighting, ...rugs, ...decor, ...tabletop];

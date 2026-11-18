@@ -13,6 +13,7 @@ export const useEngine = (): Engine | null => useContext(EngineContext);
 export function App() {
   const mode = useApp((s) => s.mode);
   const trayOpen = useApp((s) => s.trayOpen);
+  const cardOpen = useApp((s) => !!(s.selected || s.placing));
   const stage = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
   const clearLabels = useRef<HTMLDivElement>(null);
@@ -42,6 +43,9 @@ export function App() {
   useEffect(() => {
     document.body.dataset.tray = trayOpen && mode !== 'walk' ? 'open' : 'closed';
   }, [trayOpen, mode]);
+  useEffect(() => {
+    document.body.dataset.card = cardOpen && mode !== 'walk' ? 'open' : 'closed';
+  }, [cardOpen, mode]);
 
   return (
     <EngineContext.Provider value={engine}>

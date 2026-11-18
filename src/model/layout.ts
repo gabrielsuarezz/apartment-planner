@@ -1,10 +1,11 @@
 /* Pure layout logic: footprints, clearances, snapping and the edits a layout supports.
    Positions are plan feet (x east, y south); rotation is degrees, 0 = back toward north. */
 import type { Catalog } from './catalog';
-import { isMounted, placementOf, specFor, standsOnFloor } from './catalog';
-import { boundsOf, boxToObb, closestOnSegment, overlaps, rotFacing, segmentObb } from './geometry';
+import { isMounted, keepsBack, placementOf, specFor, standsOnFloor, topOf } from './catalog';
+import { boundsOf, boxToObb, closestOnSegment, containsPoint, frontOf, overlaps, rotateAbout, rotFacing, segmentObb } from './geometry';
 import type { Obb } from './geometry';
-import type { Entry, Layout, Plan, SeedEntry } from './types';
+import { fixtureTops } from './plan';
+import type { CatalogItem, Entry, Layout, Plan, SeedEntry } from './types';
 import { uid } from './units';
 
 export const SNAP = 1 / 12;
@@ -36,14 +37,17 @@ export function footprint(entry: Entry, catalog: Catalog): Footprint {
 }
 
 /**
- * Everything a piece can bump into: fixtures, straight walls, and other floor-standing pieces.
- * Only floor-standing pieces get in each other's way: wall pieces hang above furniture, rugs
- * lie under it, and the rest sit on or hang over it.
+ * Everything a piece can bump into. Walls stop everything. Built-in fixtures (counters,
+ * appliances, the tub) stop what stands or lies on the floor; wall pieces hang above them and
+ * tabletop pieces sit on them. Only floor-standing pieces get in each other's way: wall
+ * pieces hang above furniture, rugs lie under it, and the rest sit on or hang over it.
  */
 export function obstacles(self: Entry, entries: Entry[], catalog: Catalog, walls: Collider[]): Box[] {
   const list: Box[] = [];
+  const where = placementOf(specFor(self, catalog));
+  const fixtures = where === 'floor' || where === 'rug';
   for (const c of walls) {
-    if (c.kind === 'box') list.push(c);
+    if (c.kind === 'box') { if (fixtures) list.push(c); }
     else if (Math.abs(c.ax - c.bx) < 1e-4 || Math.abs(c.ay - c.by) < 1e-4) {
       list.push({ x0: Math.min(c.ax, c.bx) - c.r, x1: Math.max(c.ax, c.bx) + c.r, y0: Math.min(c.ay, c.by) - c.r, y1: Math.max(c.ay, c.by) + c.r, wall: true });
     } else {
@@ -51,7 +55,7 @@ export function obstacles(self: Entry, entries: Entry[], catalog: Catalog, walls
       list.push({ ...boundsOf(obb), obb, wall: true, angled: true });
     }
   }
-  if (!standsOnFloor(specFor(self, catalog))) return list;
+  if (where !== 'floor') return list;
   for (const e of entries) {
     if (e.uid === self.uid || !standsOnFloor(specFor(e, catalog))) continue;
     list.push({ ...footprint(e, catalog), obb: entryObb(e, catalog) });
@@ -174,12 +178,113 @@ export function rotated(rot: number, step: number): number {
   return ((Math.round((rot + step) / 15) * 15 + 540) % 360) - 180;
 }
 
-/** Height setting after a raise or lower, clamped to what the piece and the ceiling allow. */
+/** Any angle brought into -180..180 without snapping. */
+export const wrapRot = (rot: number): number => ((((rot + 180) % 360) + 360) % 360) - 180;
+
+/* ---------- things resting on other things ---------- */
+
+/** A flat top small things can rest on: a table, a dresser, a kitchen counter. `top` is feet off the floor. */
+export interface Surface { obb: Obb; top: number; /** uid of the piece, when it is furniture */ host?: string }
+
+const planTops = new WeakMap<object, Surface[]>();
+
+/** The tops a plan comes with: its counters, vanities and laundry machines. */
+export function planSurfaces(plan: Pick<Plan, 'fixtures'>): Surface[] {
+  let list = planTops.get(plan);
+  if (!list) {
+    list = fixtureTops(plan as Plan).map((b) => ({ obb: boxToObb(b), top: b.top }));
+    planTops.set(plan, list);
+  }
+  return list;
+}
+
+/** Every top in a room: the plan's built-in ones plus each placed piece that has one. */
+export function surfaces(entries: Entry[], catalog: Catalog, fixed: Surface[] = []): Surface[] {
+  const out = fixed.slice();
+  for (const e of entries) {
+    const top = topOf(specFor(e, catalog));
+    if (top != null) out.push({ obb: entryObb(e, catalog), top: top / 12, host: e.uid });
+  }
+  return out;
+}
+
+/** What a tabletop piece is resting on: the highest top under its center. Null means the floor. */
+export function supportOf(entry: Entry, catalog: Catalog, tops: Surface[]): Surface | null {
+  if (placementOf(specFor(entry, catalog)) !== 'surface') return null;
+  let best: Surface | null = null;
+  for (const s of tops) {
+    if (s.host !== entry.uid && containsPoint(s.obb, entry.x, entry.y) && (!best || s.top > best.top)) best = s;
+  }
+  return best;
+}
+
+/** How far off the floor a piece sits, in feet. */
+export const restingHeight = (entry: Entry, catalog: Catalog, tops: Surface[]): number => supportOf(entry, catalog, tops)?.top ?? 0;
+
+/** Uids of the pieces resting on a piece. */
+export function ridersOf(host: Entry, entries: Entry[], catalog: Catalog, fixed: Surface[] = []): string[] {
+  if (topOf(specFor(host, catalog)) == null) return [];
+  const tops = surfaces(entries, catalog, fixed);
+  return entries.filter((e) => e.uid !== host.uid && supportOf(e, catalog, tops)?.host === host.uid).map((e) => e.uid);
+}
+
+/** Moves and turns one piece, carrying the given riders along so they keep their place on it. */
+export function carried(entries: Entry[], id: string, to: { x: number; y: number; rot?: number }, riders: string[] = []): Entry[] {
+  const host = entries.find((e) => e.uid === id);
+  if (!host) return entries;
+  const rot = to.rot ?? host.rot;
+  const turn = rot - host.rot;
+  return entries.map((e) => {
+    if (e.uid === id) return { ...e, x: to.x, y: to.y, rot };
+    if (!riders.includes(e.uid)) return e;
+    const [rx, ry] = turn ? rotateAbout(e.x, e.y, host.x, host.y, turn) : [e.x, e.y];
+    return { ...e, x: rx + to.x - host.x, y: ry + to.y - host.y, rot: turn ? wrapRot(e.rot + turn) : e.rot };
+  });
+}
+
+/* ---------- swapping one piece for another ---------- */
+
+/**
+ * The same placed piece as a different catalog item. It keeps its spot and the way it faces;
+ * a piece that backs onto a wall keeps its back edge in place when the depth changes. The
+ * color carries over when the new item offers the same one, and so does a hanging height.
+ */
+export function swapped(entry: Entry, toItem: string, catalog: Catalog): Entry {
+  const to = catalog[toItem];
+  if (!to || toItem === entry.item) return entry;
+  const from = specFor(entry, catalog);
+  const next: Entry = { uid: entry.uid, item: toItem, x: entry.x, y: entry.y, rot: entry.rot };
+  if (entry.id) next.id = entry.id;
+  if (to.sizes && to.defaultSize != null) next.size = to.defaultSize;
+  if (entry.variant && to.variants?.some((v) => v.id === entry.variant)) next.variant = entry.variant;
+  // a height setting carries over between pieces set the same way: two wall pieces, two
+  // hanging lights or two adjustable desks (the store then keeps it within the new limits)
+  const hangs = (x: CatalogItem) => placementOf(x) === 'ceiling';
+  const alike = (isMounted(to) && isMounted(from)) || (hangs(to) && hangs(from)) || (!!to.heightRange && !!from.heightRange);
+  if (entry.elev != null && to.defaultElev != null && alike) next.elev = entry.elev;
+  const spec = specFor(next, catalog);
+  if (keepsBack(from) && keepsBack(spec)) {
+    const [fx, fy] = frontOf(entry.rot);
+    const shift = (spec.d - from.d) / 24;
+    next.x = entry.x + fx * shift;
+    next.y = entry.y + fy * shift;
+  }
+  return next;
+}
+
+/**
+ * Height setting after a raise or lower, clamped to what the piece and the ceiling allow.
+ * The setting is the desktop height for an adjustable desk, the center for a wall piece, and
+ * the bottom of the fixture for a hanging light. All in inches.
+ */
 export function elevated(entry: Entry, catalog: Catalog, plan: Pick<Plan, 'ceiling'>, delta: number): number | null {
   const s = specFor(entry, catalog);
   if (s.elev == null) return null;
+  const ceiling = plan.ceiling * 12;
   if (s.heightRange) return Math.max(s.heightRange[0], Math.min(s.heightRange[1], s.elev + delta));
-  if (isMounted(s)) return Math.max(s.h / 2 + 6, Math.min(plan.ceiling * 12 - s.h / 2 - 6, s.elev + delta));
+  if (isMounted(s)) return Math.max(s.h / 2 + 6, Math.min(ceiling - s.h / 2 - 6, s.elev + delta));
+  // a light too long for the room still hangs from the ceiling, so the ceiling limit wins
+  if (placementOf(s) === 'ceiling') return Math.min(ceiling - s.h - 4, Math.max(24, s.elev + delta));
   return null;
 }
 

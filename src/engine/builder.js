@@ -1,7 +1,7 @@
 /* Builds a Three.js group from a floor plan description (see floorplans/*.js).
    Plan feet map to world units 1:1: plan x -> world x, plan y -> world z, height -> world y. */
 import * as T from 'three';
-import { insidePolygon } from '../model/geometry';
+import { closestOnSegment, insidePolygon } from '../model/geometry';
 import { openingSpan, resolveSite } from '../model/plan';
 
   const FACING = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
@@ -258,13 +258,16 @@ import { openingSpan, resolveSite } from '../model/plan';
         return insidePolygon(plan.outline, p[0], p[1]);
       };
       const front = indoors(1), back = indoors(-1);
-      const entry = { full: new T.Group(), cut: new T.Group(), mid, n: [nx, ny], ext: !!w.ext, out: front === back ? 0 : front ? -1 : 1, up: true };
+      const entry = {
+        full: new T.Group(), cut: new T.Group(), hung: new T.Group(),
+        mid, n: [nx, ny], ext: !!w.ext, out: front === back ? 0 : front ? -1 : 1, up: true
+      };
       H = fullH; target = entry.full; first = true;
       run();
       H = cutH; target = entry.cut; first = false;
       run();
       entry.cut.visible = false;
-      root.add(entry.full, entry.cut);
+      root.add(entry.full, entry.cut, entry.hung);
       walls.push(entry);
     });
     H = fullH; target = root; first = true;
@@ -310,6 +313,16 @@ import { openingSpan, resolveSite } from '../model/plan';
     const fx = new T.Group();
     root.add(fx);
     const blocker = (x0, y0, x1, y1) => colliders.push({ kind: 'box', x0, y0, x1, y1 });
+    // Things hung high on a wall (upper cabinets, a microwave, a mirror) belong to that wall
+    // and hide with it when it is cut low, so they never float over the rooms.
+    const hungOn = (x, y) => {
+      let best = null, bestDist = 3;
+      plan.walls.forEach((pw, i) => {
+        const d = closestOnSegment(x, y, pw.a[0], pw.a[1], pw.b[0], pw.b[1]).dist;
+        if (d < bestDist) { bestDist = d; best = walls[i]; }
+      });
+      return best ? best.hung : fx;
+    };
 
     function counterBlock(x0, y0, x1, y1, h, opts = {}) {
       boxRect(fx, x0 + 0.08, y0 + 0.08, x1 - 0.08, y1 - 0.08, 0, 0.33, M.cabinetGap, false);
@@ -392,14 +405,16 @@ import { openingSpan, resolveSite } from '../model/plan';
           const a0 = alongY ? y0 : x0, a1 = alongY ? y1 : x1;
           const segs = f.skip ? [[a0, f.skip[0]], [f.skip[1], a1]] : [[a0, a1]];
           segs.forEach(([s0, s1]) => {
-            if (alongY) boxRect(fx, x0, s0, x1, s1, 4.6, 7.6, M.cabinet);
-            else boxRect(fx, s0, y0, s1, y1, 4.6, 7.6, M.cabinet);
+            const on = alongY ? hungOn((x0 + x1) / 2, (s0 + s1) / 2) : hungOn((s0 + s1) / 2, (y0 + y1) / 2);
+            if (alongY) boxRect(on, x0, s0, x1, s1, 4.6, 7.6, M.cabinet);
+            else boxRect(on, s0, y0, s1, y1, 4.6, 7.6, M.cabinet);
           });
           break;
         }
         case 'microwave': {
-          boxRect(fx, x0, y0, x1, y1, 4.8, 6.2, M.steel);
-          frontPanel(fx, r, f.facing, 0.08, 0.7, 4.95, 6.05, M.blackGlass);
+          const on = hungOn((x0 + x1) / 2, (y0 + y1) / 2);
+          boxRect(on, x0, y0, x1, y1, 4.8, 6.2, M.steel);
+          frontPanel(on, r, f.facing, 0.08, 0.7, 4.95, 6.05, M.blackGlass);
           break;
         }
         case 'vanity': {
@@ -415,8 +430,9 @@ import { openingSpan, resolveSite } from '../model/plan';
           cyl(fx, 0.44, 0.015, sinkX, cy, h + 0.012, M.basin, 32, 0.72, 1.0);
           faucet(wallX + (f.wall === 'e' ? -0.25 : 0.25), cy, h, [f.wall === 'e' ? -1 : 1, 0], 0.7);
           const mx = wallX + (f.wall === 'e' ? -0.03 : 0.03);
-          boxRect(fx, mx - 0.02, y0 + 0.15, mx + 0.02, y1 - 0.15, 3.6, 6.8, M.mirror, false);
-          boxRect(fx, mx - 0.12, y0 + 0.6, mx + 0.12, y1 - 0.6, 7.0, 7.25, M.chrome, false);
+          const on = hungOn(mx, cy);
+          boxRect(on, mx - 0.02, y0 + 0.15, mx + 0.02, y1 - 0.15, 3.6, 6.8, M.mirror, false);
+          boxRect(on, mx - 0.12, y0 + 0.6, mx + 0.12, y1 - 0.6, 7.0, 7.25, M.chrome, false);
           blocker(x0, y0, x1, y1);
           break;
         }
@@ -498,7 +514,9 @@ import { openingSpan, resolveSite } from '../model/plan';
           break;
         }
         case 'shelves': {
-          [0.4, 1.9, 3.4, 4.9, 6.2].forEach((z) => boxRect(fx, x0, y0, x1, y1, z, z + 0.06, M.wire, false));
+          // the high shelves go with the wall when it is cut low; the low ones stay
+          const on = hungOn((x0 + x1) / 2, (y0 + y1) / 2);
+          [0.4, 1.9, 3.4, 4.9, 6.2].forEach((z) => boxRect(z > cutH ? on : fx, x0, y0, x1, y1, z, z + 0.06, M.wire, false));
           break;
         }
         case 'washer':
@@ -551,14 +569,16 @@ import { openingSpan, resolveSite } from '../model/plan';
     return {
       root, ceiling, doors, clickables, colliders, lights, walls, fixtures: fx,
       // Shows each wall at full height or cut low, as `up(wall)` decides. True if anything changed.
-      setWalls(up) {
+      setWalls(up, hung = true) {
         let changed = false;
         walls.forEach((w) => {
           const want = !!up(w);
-          if (w.up !== want || w.full.visible !== want) changed = true;
+          const showHung = want && hung;
+          if (w.up !== want || w.full.visible !== want || w.hung.visible !== showHung) changed = true;
           w.up = want;
           w.full.visible = want;
           w.cut.visible = !want;
+          w.hung.visible = showHung;
         });
         return changed;
       }

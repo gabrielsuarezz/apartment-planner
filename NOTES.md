@@ -38,14 +38,17 @@ through the same actions.
 - `src/store/`: `index.ts` (state and every action, including undo), `library.ts` (saving
   on this device: layouts, your own pieces, your size edits), `prefs.ts` (per-device
   settings and URL options).
-- `src/engine/`: three.js only. `engine.ts` (views, walking, doors, measuring, minimap),
-  `placement.ts` (furniture objects, selection guides, dragging, placing), `builder.js`
-  (floor plan to 3D, surroundings), `furniture.js` (the hand-built models), `materials.js`,
-  `visuals.js` (time of day, sky, sunbeams, effects), `thumbnails.ts`.
+- `src/engine/`: three.js only. `engine.ts` (views, walls, walking, doors, measuring,
+  minimap), `placement.ts` (furniture objects, resting heights, selection guides, the rotate
+  handle, dragging, placing), `outline.ts` (hover and selection outlines), `sound.ts`
+  (synthesized interface sounds), `builder.js` (floor plan to 3D, surroundings),
+  `furniture.js` (the hand-built models), `materials.js`, `visuals.js` (time of day, sky,
+  sunbeams, effects), `thumbnails.ts`.
 - `src/engine/kit/`: the generic furniture kit. `parts.js` (shared building blocks),
   `finishes.js` (fabric, wood, metal, stone and so on from a short description),
   `seating.js`, `surfaces.js` (beds, tables, storage), `decor.js` (rugs, lamps, plants,
-  art, mirrors, curtains), `index.js` (the list of builders).
+  art, mirrors, curtains), `tabletop.js` (vases, books, bowls, candles, small plants),
+  `ceiling.js` (pendant lights), `index.js` (the list of builders).
 - `src/ui/`: React panels. `App.tsx`, `panels.tsx`, `CatalogTray.tsx`, `Inspector.tsx`,
   `PieceEditor.tsx` (add or edit your own piece), `Gallery.tsx` (a contact sheet of every
   model at `/?gallery=1`, with `&group=seating` or `&variants=1`).
@@ -54,6 +57,30 @@ through the same actions.
 
 Units: plans are in feet (x east, y south, wall points on centerlines). Furniture is in
 inches and never depends on a plan, so every piece works in any home.
+
+## Decorating controls
+
+- Drag a piece to move it. Its center snaps to the grid picked in the toolbar (1 in, 3 in,
+  6 in or 1 ft). Floor pieces then pull flush against walls and furniture within 3 inches,
+  and everything lines up with the edges and centers of nearby pieces (the coral lines).
+  Hold Alt while moving to place freely, to the inch.
+- Turn a piece with the round handle in front of it (15° steps, Alt for 1°), or press R
+  for 90° and Shift+R for 15°.
+- Swap a piece for another of the same kind with `[` and `]` or the Swap list on its card.
+  It keeps its spot and the way it faces; sofas, beds, storage and wall pieces keep their
+  back edge where it was. Quick swaps undo in one step.
+- E picks up another of the selected piece (same color and size) to put down with a click.
+  Ctrl+D makes a copy a foot away; Alt-drag drags off a copy.
+- Small things (vases, books, table lamps, bowls) sit on whatever is under them: tables,
+  dressers, shelves, ottomans, kitchen counters, vanities. They ride along when that piece
+  moves or turns, and drop to the floor if it is taken away.
+- Wall pieces snap to the nearest wall and face the room. Hanging lights hang from the
+  ceiling; Raise and Lower on the card set how far the bottom is off the floor.
+- Walls: Up, Cutaway (inside walls low, and outside walls drop while they stand between
+  the camera and the rooms), Down. Upper cabinets and other things hung high on a wall hide
+  with it, and in the floor plan.
+- Walking: click to look around with the mouse, Esc to let go. Touch keeps the stick.
+- Sound on or off from the toolbar.
 
 ## Adding a furniture piece
 
@@ -66,7 +93,9 @@ device. To ship a piece with the app instead:
    (stand-ins) or Edited.
 2. Add an entry to `src/data/catalog/ours.ts`. Most pieces need no modeling code: set
    `kind` to a builder from `src/engine/kit/` (sofa, chair, bed, table, casegood, rug,
-   lamp, plant, art, mirror, curtains and more), tune it with `params`, and color it with
+   lamp, pendant, plant, art, mirror, curtains, vase, books and more), set `placement` for
+   anything that is not simply on the floor ('wall', 'surface' for tabletop things,
+   'ceiling', 'rug'), tune it with `params`, and color it with
    `finish`, for example `{ body: 'fabric:#2c3e57:velvet', legs: 'wood:walnut' }`. Add
    `variants` to offer several colors. The comments at the top of each kit file list the
    options, and `basics.ts` has an example of every kind.
@@ -106,14 +135,15 @@ Done:
   size", color swatches, size corrections with restore, adding and editing your own
   pieces in the app, shopping status per piece.
 
+- Stage 3: decorating controls (see above). Walls built once at both heights; clearances
+  and overlap use true rotated shapes and angled walls; outlines on hover and selection;
+  lift and settle when moving; soft sounds; tabletop decor and pendant lights (20 builders,
+  about 80 stand-ins).
+
 Next:
 - Deploy to Vercel (needs `npx vercel login` once).
-- Stage 3: Sims-style controls. Layers (rugs under, wall pieces snap to walls, things on
-  tables), alignment guides, rotate handle, multi-select, swap in place, outlines, walls
-  that cut away with the camera. This is also where walls get built once at both heights
-  and where clearances learn about angled walls and rotated pieces.
-- Stage 4: room presets that carry between plans, shopping list with a total, lamps that
-  light at night, photo mode.
+- Stage 4: room presets that carry between plans, selecting and moving several pieces at
+  once, shopping list with a total, lamps that light at night, photo mode.
 - Stage 5: calibrate a plan from a measured length, move walls, door-swing and walkway checks.
 - Stage 6: shared saving between devices (Vercel functions, Redis for documents, Blob for
   photos, a household passcode).
@@ -126,4 +156,5 @@ Next:
 - Real room dimensions from the leasing office would improve the B1 plan.
 - B1's compass orientation is unknown; the sun is aimed through the windows for looks.
 - Layouts are saved per device until stage 6.
-- On phones the plan panel takes a lot of height; revisit with the stage 3 toolbar work.
+- Phones: the toolbar is one row that scrolls sideways, and the plan panel steps aside
+  while a piece's card is open. The rooms list still takes room when nothing is selected.
