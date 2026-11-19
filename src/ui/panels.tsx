@@ -2,11 +2,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { sound } from '../engine/sound';
 import type { SoundName } from '../engine/sound';
-import { planFacts, roomInterior } from '../model/plan';
+import { photoName, planFacts, roomInterior } from '../model/plan';
 import { roomEntries } from '../model/rooms';
 import type { Light, Mode } from '../model/types';
 import { fmtShort } from '../model/units';
-import { actions, currentEntries, currentLayout, currentPlan, GRIDS, planLayouts, useApp } from '../store';
+import { actions, currentEntries, currentLayout, currentPlan, getState, GRIDS, planLayouts, useApp } from '../store';
 import { useEngine } from './App';
 
 const touchy = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
@@ -248,6 +248,7 @@ export function Toolbar() {
       <span className="sep" />
       <button type="button" id="doors-btn" onClick={() => engine?.toggleAllDoors()}>{anyDoorClosed ? 'Open all doors' : 'Close all doors'}</button>
       <button type="button" id="reset-btn" onClick={() => engine?.resetView()}>Reset view</button>
+      <button type="button" id="photo-btn" title="Hide the interface and save the view as a picture" onClick={() => actions.setPhoto(true)}>Photo</button>
       <span className="sep" />
       <button
         type="button"
@@ -336,6 +337,49 @@ export function Joystick() {
       onPointerCancel={release}
     >
       <div className="knob" ref={knob} />
+    </div>
+  );
+}
+
+/* ---------- photo mode ---------- */
+export function PhotoBar() {
+  const on = useApp((s) => s.photo);
+  const engine = useEngine();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') actions.setPhoto(false); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [on]);
+  if (!on) return null;
+  const save = async () => {
+    if (!engine || busy) return;
+    setBusy(true);
+    const blob = await engine.takePhoto();
+    setBusy(false);
+    if (!blob) {
+      actions.toast('The photo could not be made');
+      return;
+    }
+    const s = getState();
+    const name = photoName(currentPlan(s), currentLayout(s)?.name || 'Main');
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    play('click');
+    actions.toast(`Saved ${name}`);
+  };
+  return (
+    <div id="photo-bar" className="panel" role="group" aria-label="Photo mode">
+      <span className="pb-text">Frame the view, then save it.</span>
+      <button type="button" className="primary" id="photo-save" disabled={busy} onClick={() => void save()}>Save photo</button>
+      <button type="button" id="photo-done" onClick={() => actions.setPhoto(false)}>Done</button>
     </div>
   );
 }

@@ -139,3 +139,11 @@ export function planFacts(plan: Plan): string {
   if (plan.sqft != null) parts.push(`${plan.sqft.toLocaleString('en-US')} sq ft`);
   return parts.join(' · ');
 }
+
+/** A file name for a photo of a layout: "portofino-place-b1-main-2026-11-18.png", in local time. */
+export function photoName(plan: Pick<Plan, 'name' | 'complex'>, layout: string, date = new Date()): string {
+  const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const two = (n: number) => String(n).padStart(2, '0');
+  const day = `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+  return [slug([plan.complex, plan.name].filter(Boolean).join(' ')), slug(layout), day].filter(Boolean).join('-') + '.png';
+}

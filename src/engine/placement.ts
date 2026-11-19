@@ -642,6 +642,8 @@ export function createPlacement(host: PlacementHost) {
     isDragging: (): boolean => !!drag || !!groupDrag,
     pointerDown(e: PointerEvent): boolean {
       const s = getState();
+      // photo mode only frames the view
+      if (s.photo) return false;
       if (s.group) {
         // a tried preset: press on any of its pieces to drag the whole group; a click puts it down
         if (!hitGhost(e)) return false;
@@ -775,6 +777,10 @@ export function createPlacement(host: PlacementHost) {
     hover(e: PointerLike | null): 'handle' | 'piece' | null {
       let next: string | null = null;
       let kind: 'handle' | 'piece' | null = null;
+      if (getState().photo) {
+        hovered = null;
+        return null;
+      }
       if (getState().group) {
         hovered = null;
         return e && !groupDrag && hitGhost(e) ? 'piece' : null;

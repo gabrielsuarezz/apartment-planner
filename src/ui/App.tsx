@@ -4,7 +4,7 @@ import type { Engine } from '../engine/engine';
 import { useApp } from '../store';
 import { CatalogTray } from './CatalogTray';
 import { Inspector } from './Inspector';
-import { Hint, IdentPanel, Joystick, LightBar, MeasureReadout, ModeBar, RoomsPanel, Toast, Toolbar } from './panels';
+import { Hint, IdentPanel, Joystick, LightBar, MeasureReadout, ModeBar, PhotoBar, RoomsPanel, Toast, Toolbar } from './panels';
 import { PieceEditor } from './PieceEditor';
 import { PresetSaveDialog, PresetsPanel } from './Presets';
 import { ShoppingList } from './ShoppingList';
@@ -16,6 +16,7 @@ export function App() {
   const mode = useApp((s) => s.mode);
   const trayOpen = useApp((s) => s.trayOpen);
   const cardOpen = useApp((s) => !!(s.selected || s.placing || s.group));
+  const photo = useApp((s) => s.photo);
   const stage = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
   const clearLabels = useRef<HTMLDivElement>(null);
@@ -48,6 +49,9 @@ export function App() {
   useEffect(() => {
     document.body.dataset.card = cardOpen && mode !== 'walk' ? 'open' : 'closed';
   }, [cardOpen, mode]);
+  useEffect(() => {
+    document.body.dataset.photo = photo ? 'on' : 'off';
+  }, [photo]);
 
   return (
     <EngineContext.Provider value={engine}>
@@ -80,6 +84,7 @@ export function App() {
         <PieceEditor />
         <PresetSaveDialog />
         <ShoppingList />
+        <PhotoBar />
       </div>
     </EngineContext.Provider>
   );

@@ -59,6 +59,8 @@ export interface AppState {
   presets: RoomPreset[];
   /** the save-as-preset dialog: a room's pieces, or (roomId null) the picked pieces */
   presetSave: { roomId: string | null } | null;
+  /** photo mode: the interface is hidden to frame and save a picture */
+  photo: boolean;
   /** the shopping list dialog is open */
   shoppingOpen: boolean;
   /** a preset being tried in a room: see-through pieces, not part of the layout yet */
@@ -128,6 +130,7 @@ function initialState(): AppState {
     presets: [],
     presetSave: null,
     shoppingOpen: false,
+    photo: false,
     group: null,
     measureOn: false,
     measureText: '',
@@ -610,6 +613,10 @@ export const actions = {
   /** Open the save dialog for a room's pieces, or for the picked pieces (null). */
   openPresetSave(roomId: string | null): void {
     set({ presetSave: { roomId } });
+  },
+  /** Photo mode hides the interface; entering it lets go of everything being edited. */
+  setPhoto(photo: boolean): void {
+    set(photo ? { photo, ...NONE, placing: null, placingSticky: false, group: null, measureOn: false, shoppingOpen: false } : { photo });
   },
   setShoppingOpen(shoppingOpen: boolean): void {
     set({ shoppingOpen });

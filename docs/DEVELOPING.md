@@ -150,9 +150,10 @@ the decisions behind the code, the traps already found, and the detailed plan fo
 - Dialogs keep the keyboard: placement's key handler ignores keys while any `.pe-backdrop`
   is open, so R or Delete pressed on a dialog button cannot touch the selected piece.
 - The Windows clipboard hands text back with `\r\n`; tests that read it normalize.
-- The toolbar in 3D view is about 1,130 px wide, so below 1,560 px the bottom-right hint sits
-  above the toolbar, and below 1,180 px (where the toolbar wraps) it is hidden. A new toolbar
-  button needs another look at those widths.
+- The toolbar in 3D view is about 1,200 px wide (right edge at 1,214 px), so below 1,600 px
+  the bottom-right hint sits above the toolbar, and below 1,240 px (where the toolbar wraps)
+  it is hidden. A new toolbar button needs another look at those widths (the probe can
+  measure `.tools` and `#hint` with `getBoundingClientRect`).
 
 ## Lamps at night (done)
 
@@ -171,13 +172,17 @@ the decisions behind the code, the traps already found, and the detailed plan fo
 - The shades did not need their own glow: the light inside lights them, and the bulb meshes
   bloom at night.
 
-## Next: the rest of stage 4
+## Photo mode (done)
 
-### Photo mode
-
-- Hide the panels (a body data attribute) and keep a small Save / Done overlay.
-- Render a frame at a higher pixel ratio with effects on, take `canvas.toBlob` in the same
-  frame, and download it named after the plan and layout.
+- `photo` in the store sets `body[data-photo="on"]`, which hides every panel except
+  `#photo-bar`. Entering it lets go of the selection, a piece being placed, a tried preset and
+  the measure tool, and placement ignores the pointer, so no editing aid is in the picture.
+- `engine.takePhoto()` renders one frame at twice the screen's pixel ratio (at most 3200 px
+  on the long side) with the effects on, then calls `canvas.toBlob` in the same task: the
+  renderer has no `preserveDrawingBuffer`, and the buffer stays valid until the browser
+  composites. Resolution and quality are put back right after. The floor plan view (an
+  orthographic camera) never runs the effects, so its photos are plain renders.
+- `photoName(plan, layout, date)` in `model/plan.ts` names the file, in local time.
 
 ## Later stages
 

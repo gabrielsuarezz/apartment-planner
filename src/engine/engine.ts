@@ -979,6 +979,29 @@ export function createEngine(els: EngineEls) {
     /** Handles for tuning and tests; nothing in the app depends on this. */
     debug: { scene, renderer, visuals, placement, sun, hemi, fill, pointLights, lampPool, cameras: { persp, ortho, walkCam }, get apt() { return apt; } },
     focusRoom,
+    /**
+     * A picture of the view as a PNG: one frame rendered with the effects on at twice the
+     * screen's resolution (at most 3200 px on the long side), copied by `toBlob` before the
+     * browser clears it. Then the normal resolution and quality come back.
+     */
+    takePhoto(): Promise<Blob | null> {
+      const w = stage.clientWidth || 1, h = stage.clientHeight || 1;
+      const shot = Math.max(ratio, Math.min(2, 3200 / Math.max(w, h)));
+      renderer.setPixelRatio(shot);
+      renderer.setSize(w, h);
+      visuals.setSize(w, h, shot);
+      visuals.setQuality(true);
+      updateLamps();
+      visuals.render(activeCam(), 0, performance.now());
+      return new Promise((resolve) => {
+        canvas.toBlob((b) => resolve(b), 'image/png');
+        renderer.setPixelRatio(ratio);
+        renderer.setSize(w, h);
+        visuals.setSize(w, h, ratio);
+        visuals.setQuality(getState().hq);
+        invalidate();
+      });
+    },
     /** Tries a room preset in a room of this plan and brings the room into view. */
     tryPreset(presetId: string, roomId: string, replace = false): boolean {
       if (!actions.applyPreset(presetId, roomId, replace)) return false;

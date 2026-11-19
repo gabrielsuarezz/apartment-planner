@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BUILTIN_PLANS } from '../../src/data';
 import { portofinoB1 } from '../../src/data/plans/portofino-b1';
 import { sample1Bed } from '../../src/data/plans/sample-1bed';
-import { entrySide, fixtureTops, nightLightRooms, openingSpan, planBounds, planFacts, resolveSite, roomAt, roomInterior } from '../../src/model/plan';
+import { entrySide, fixtureTops, nightLightRooms, openingSpan, photoName, planBounds, planFacts, resolveSite, roomAt, roomInterior } from '../../src/model/plan';
 import type { Fixture, Wall } from '../../src/model/types';
 
 describe('openingSpan', () => {
@@ -175,5 +175,12 @@ describe('every built-in plan', () => {
       expect(room.rect[3]).toBeGreaterThan(room.rect[1]);
     }
     expect(roomAt(plan, plan.spawn.x, plan.spawn.y)).not.toBeNull();
+  });
+});
+
+describe('photoName', () => {
+  it('names a photo after the plan, the layout and the day', () => {
+    expect(photoName(portofinoB1, 'Main', new Date(2026, 10, 18, 23, 30))).toBe('portofino-place-b1-main-2026-11-18.png');
+    expect(photoName({ name: 'One-bed' }, 'Rug & lamps!', new Date(2026, 0, 5))).toBe('one-bed-rug-lamps-2026-01-05.png');
   });
 });

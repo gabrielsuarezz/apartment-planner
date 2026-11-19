@@ -103,6 +103,9 @@ inches and never depends on a plan, so every piece works in any home.
   with no prices. Copy list puts it on the clipboard as plain text.
 - At night, floor and table lamps and pendants light up: the six nearest the middle of the
   view (three without HD) get a real warm light, which follows them as they move.
+- Photo (toolbar) hides the interface so the view can be framed. Save photo downloads a PNG
+  at twice the screen's resolution, with the effects on, named after the plan, layout and
+  day. Esc or Done brings the interface back.
 - Sound on or off from the toolbar.
 
 ## Adding a furniture piece
@@ -163,10 +166,11 @@ Done:
   lift and settle when moving; soft sounds; tabletop decor and pendant lights (20 builders,
   about 80 stand-ins).
 
+- Stage 4: picking several pieces; room presets that carry between plans; a shopping list
+  with totals and a copy; lamps that light at night; photo mode.
+
 Next:
 - Deploy to Vercel (needs `npx vercel login` once).
-- Stage 4 (in progress): selecting several pieces, room presets, the shopping list and lamps
-  at night are done. Still to do: photo mode.
 - Stage 5: calibrate a plan from a measured length, move walls, door-swing and walkway checks.
 - Stage 6: shared saving between devices (Vercel functions, Redis for documents, Blob for
   photos, a household passcode).
