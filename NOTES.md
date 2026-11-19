@@ -22,6 +22,9 @@ Useful URL options: `?plan=<id>`, `?view=overview|plan|walk`, `?light=morning|mi
 `?room=<room id>`, `?hq=0|1`, `?walls=up|auto|down`, `?tray=0|1`, and `?fresh=1` (ignore and do
 not write anything saved on this device; used by tests).
 
+Conventions, design decisions, known traps and the detailed plan for the next work are in
+`docs/DEVELOPING.md`. Read it before changing code.
+
 ## How it is put together
 
 One store holds everything. The 3D engine and the interface both read it and change it
