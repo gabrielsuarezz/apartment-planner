@@ -6,6 +6,7 @@ import { buildApartment, buildSurroundings } from './builder.js';
 import type { Apartment, Door } from './builder.js';
 import { buildMaterials } from './materials.js';
 import { createOutline } from './outline';
+import { createLampPool } from './lamps';
 import { createPlacement } from './placement';
 import type { Cue, PointerLike } from './placement';
 import { sound } from './sound';
@@ -14,6 +15,8 @@ import type { ThumbRequest } from './thumbnails';
 import { initVisuals } from './visuals.js';
 import { buildKey, specFor } from '../model/catalog';
 import type { Collider } from '../model/layout';
+import { nearestLamps } from '../model/lighting';
+import type { LampLight } from '../model/lighting';
 import { FACING_YAW, planBounds, roomCenter, roomInterior } from '../model/plan';
 import type { Bounds, Mode, Plan, Room, WallMode } from '../model/types';
 import { fmt, fmtShort } from '../model/units';
@@ -875,7 +878,31 @@ export function createEngine(els: EngineEls) {
     if (s.hq !== prev.hq) visuals.setQuality(s.hq);
     if (s.sound !== prev.sound) sound.setMuted(!s.sound);
     if (s.measureOn !== prev.measureOn) setMeasure(s.measureOn);
+    if (s.layouts !== prev.layouts || s.layoutId !== prev.layoutId || s.items !== prev.items || s.planId !== prev.planId) lampSources = null;
   });
+
+  /* ---------- lamps at night ---------- */
+  // Floor and table lamps and pendants light up at night. Only the few nearest the view (or the
+  // walker) get a real light; the pool is sized by quality, 6 in HD and 3 otherwise.
+  const lampPool = createLampPool(scene, 6);
+  let lampSources: LampLight[] | null = null;
+  let lampKey = '';
+  function updateLamps(): void {
+    const s = getState();
+    const night = s.light === 'night';
+    if (lampPool.setLive(night ? (s.hq ? 6 : 3) : 0)) lampKey = '';
+    if (!night) return;
+    if (!lampSources) {
+      lampSources = placement.lampLights();
+      lampKey = '';
+    }
+    const t = mode === 'walk' ? { x: player.x, z: player.y } : mode === 'plan' ? planCtl.target : orbit.target;
+    const key = `${Math.round(t.x / 2)}:${Math.round(t.z / 2)}:${lampPool.live}`;
+    if (key === lampKey) return;
+    lampKey = key;
+    lampPool.assign(nearestLamps(lampSources, t.x, t.z, lampPool.live));
+    invalidate();
+  }
 
   /* ---------- loop ---------- */
   visuals.init(stage.clientWidth || 1, stage.clientHeight || 1, renderer.getPixelRatio());
@@ -929,6 +956,7 @@ export function createEngine(els: EngineEls) {
     if (measure.on || mode !== 'walk') updateLabels();
     placement.update(activeCam(), stage.clientWidth, stage.clientHeight, dt);
     if (shadowDirty) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
+    updateLamps();
     visuals.render(activeCam(), dt, now);
     if (mode !== 'walk') {
       const lit = placement.highlights();
@@ -949,7 +977,7 @@ export function createEngine(els: EngineEls) {
 
   return {
     /** Handles for tuning and tests; nothing in the app depends on this. */
-    debug: { scene, renderer, visuals, placement, sun, hemi, fill, pointLights, cameras: { persp, ortho, walkCam }, get apt() { return apt; } },
+    debug: { scene, renderer, visuals, placement, sun, hemi, fill, pointLights, lampPool, cameras: { persp, ortho, walkCam }, get apt() { return apt; } },
     focusRoom,
     /** Tries a room preset in a room of this plan and brings the room into view. */
     tryPreset(presetId: string, roomId: string, replace = false): boolean {
@@ -997,6 +1025,7 @@ export function createEngine(els: EngineEls) {
       themeWatch.disconnect();
       sizeWatch.disconnect();
       placement.dispose();
+      lampPool.dispose();
       actions.setColliderSource(() => []);
       outline.dispose();
       if (document.pointerLockElement === canvas) document.exitPointerLock();

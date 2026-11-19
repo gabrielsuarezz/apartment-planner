@@ -154,20 +154,30 @@ the decisions behind the code, the traps already found, and the detailed plan fo
   above the toolbar, and below 1,180 px (where the toolbar wraps) it is hidden. A new toolbar
   button needs another look at those widths.
 
+## Lamps at night (done)
+
+- `src/model/lighting.ts` (tested): `lampGlow(spec)` gives where the light sits in a `lamp`
+  or `pendant` kit piece, in inches along its width and up. It follows the shade sizes in
+  `kit/decor.js` and `kit/ceiling.js`, so change both together. `lampLights` places them in
+  the plan, raised by what each piece rests on. `nearestLamps` picks the closest.
+- `src/engine/lamps.ts`: a pool of 6 non-shadow point lights (warm, inverse-square, 15 ft
+  reach, strengths in `LAMP_TUNE`). The engine sets the pool's size from the time of day and
+  quality: 0 by day, 6 at night in HD, 3 otherwise. Unused lights stay visible at zero
+  strength, because three.js recompiles every lit material when the number of visible lights
+  changes; `tests/e2e/lamps.spec.ts` checks the program count stays put while lamps move.
+- `engine.ts` `updateLamps()` runs each frame. It re-reads lamp positions after any layout or
+  catalog change and re-picks the nearest lamps when the view's middle (or the walker) moves
+  2 ft. The rooms' ceiling night lights stay as they were.
+- The shades did not need their own glow: the light inside lights them, and the bulb meshes
+  bloom at night.
+
 ## Next: the rest of stage 4
 
-### Lamps at night, photo mode
+### Photo mode
 
-- Night lamps:
-  - Keep a fixed pool of non-shadow point lights (about 6) for lamp and pendant pieces near
-    the view.
-  - Placement exposes lamp positions (shade height from the spec).
-  - Toggle the pool with the night preset as visuals.js does today; each change of visible
-    light count recompiles shaders once.
-- Photo mode:
-  - Hide the panels (a body data attribute) and keep a small Save / Done overlay.
-  - Render a frame at a higher pixel ratio with effects on, take `canvas.toBlob` in the same
-    frame, and download it named after the plan and layout.
+- Hide the panels (a body data attribute) and keep a small Save / Done overlay.
+- Render a frame at a higher pixel ratio with effects on, take `canvas.toBlob` in the same
+  frame, and download it named after the plan and layout.
 
 ## Later stages
 

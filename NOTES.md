@@ -35,7 +35,8 @@ through the same actions.
   size option, color variant, your size edits), `layout.ts` (footprints, clearances,
   snapping, edits), `presets.ts` (the kinds of piece you can add in the app), `rooms.ts`
   (room presets: saving a room or a group, and fitting it into any room), `shopping.ts`
-  (the shopping list's rows, totals and text), `units.ts`.
+  (the shopping list's rows, totals and text), `lighting.ts` (where each lamp's light comes
+  from, and which lamps get one), `units.ts`.
 - `src/data/`: what ships with the app. `plans/` (one file per floor plan, in feet),
   `catalog/ours.ts` (the real pieces we have picked, in inches), `catalog/basics.ts`
   (generic stand-ins at typical sizes), `index.ts` (registers plans and items, and holds
@@ -48,7 +49,7 @@ through the same actions.
   handle, dragging, placing), `outline.ts` (hover and selection outlines), `sound.ts`
   (synthesized interface sounds), `builder.js` (floor plan to 3D, surroundings),
   `furniture.js` (the hand-built models), `materials.js`, `visuals.js` (time of day, sky,
-  sunbeams, effects), `thumbnails.ts`.
+  sunbeams, effects), `lamps.ts` (the pool of lights lamps get at night), `thumbnails.ts`.
 - `src/engine/kit/`: the generic furniture kit. `parts.js` (shared building blocks),
   `finishes.js` (fabric, wood, metal, stone and so on from a short description),
   `seating.js`, `surfaces.js` (beds, tables, storage), `decor.js` (rugs, lamps, plants,
@@ -100,6 +101,8 @@ inches and never depends on a plan, so every piece works in any home.
   subtotal and link, and totals for all, bought and still to buy. Prices come from each
   piece's price text, and pieces with none are counted apart. Stand-ins are listed separately
   with no prices. Copy list puts it on the clipboard as plain text.
+- At night, floor and table lamps and pendants light up: the six nearest the middle of the
+  view (three without HD) get a real warm light, which follows them as they move.
 - Sound on or off from the toolbar.
 
 ## Adding a furniture piece
@@ -162,8 +165,8 @@ Done:
 
 Next:
 - Deploy to Vercel (needs `npx vercel login` once).
-- Stage 4 (in progress): selecting several pieces, room presets and the shopping list are
-  done. Still to do: lamps that light at night, photo mode.
+- Stage 4 (in progress): selecting several pieces, room presets, the shopping list and lamps
+  at night are done. Still to do: photo mode.
 - Stage 5: calibrate a plan from a measured length, move walls, door-swing and walkway checks.
 - Stage 6: shared saving between devices (Vercel functions, Redis for documents, Blob for
   photos, a household passcode).

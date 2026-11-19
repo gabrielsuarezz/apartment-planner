@@ -14,6 +14,8 @@ import {
   SNAP, snapFlush, snapToGrid, snapToWall, surfaces, wrapRot
 } from '../model/layout';
 import type { Collider, Guide, Surface } from '../model/layout';
+import { lampLights } from '../model/lighting';
+import type { LampLight } from '../model/lighting';
 import type { Entry, Mode, Placement as Where, Spec } from '../model/types';
 import { fmt, uid } from '../model/units';
 
@@ -835,6 +837,12 @@ export function createPlacement(host: PlacementHost) {
     },
     deselect(): void {
       if (getState().selected) actions.select(null);
+    },
+    /** Where the light of every placed lamp and pendant comes from, at the height it rests. */
+    lampLights(): LampLight[] {
+      const s = getState();
+      const tops = topsFor(s);
+      return lampLights(currentEntries(s), s.items, (e) => restingHeight(e, s.items, tops));
     },
     /** Footprints of placed pieces, for walking collisions and the minimap. */
     colliders(): Collider[] {
