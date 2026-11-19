@@ -134,23 +134,27 @@ the decisions behind the code, the traps already found, and the detailed plan fo
   runs to the island, so its counter stools count as living room pieces; save a picked group
   to leave them out.
 
+## Shopping list (done)
+
+- `src/model/shopping.ts` (tested in `tests/unit/shopping.test.ts`): `shoppingRows` makes one
+  row per item and size option, with the colors placed. Real pieces come first, in catalog
+  group order then by name, so rows do not jump when a status changes. Stand-ins and missing
+  items come after, with no price or link. `shoppingTotals` counts real pieces only.
+  `listText` is the plain text that Copy list puts on the clipboard.
+- The unit price is the first dollar figure of the item's free-text `price` (`priceNumber`).
+  When the text says more than that ("Retailed $899–$1,099, discontinued"), the row shows it
+  too, so a range is never read as a firm price.
+- `src/ui/ShoppingList.tsx`: the dialog (`shoppingOpen` in the store, the toolbar's Shopping
+  list button). A status change goes through `actions.setItemStatus`, which every copy of the
+  item shares. When the clipboard is refused, the text appears in a box to copy by hand.
+- Dialogs keep the keyboard: placement's key handler ignores keys while any `.pe-backdrop`
+  is open, so R or Delete pressed on a dialog button cannot touch the selected piece.
+- The Windows clipboard hands text back with `\r\n`; tests that read it normalize.
+- The toolbar in 3D view is about 1,130 px wide, so below 1,560 px the bottom-right hint sits
+  above the toolbar, and below 1,180 px (where the toolbar wraps) it is hidden. A new toolbar
+  button needs another look at those widths.
+
 ## Next: the rest of stage 4
-
-### Shopping list
-
-- `src/model/shopping.ts`:
-  - `shoppingRows(entries, catalog)`: one row per item and size option, with qty, unitPrice
-    from `priceNumber`, subtotal, status (default idea), link, generic, custom. Real pieces
-    come first.
-  - `shoppingTotals(rows)`: totals over real pieces only (all, bought, still to buy, and how
-    many have no price).
-  - `listText(...)`: plain text for copying.
-- `src/ui/ShoppingList.tsx`:
-  - A dialog with a status select per real piece (`actions.setItemStatus`).
-  - Stand-ins listed apart with no prices.
-  - Totals, and a Copy list button with a fallback when the clipboard is refused.
-  - Opened from a toolbar button.
-  - Must fit a 390 px phone screen and both themes.
 
 ### Lamps at night, photo mode
 

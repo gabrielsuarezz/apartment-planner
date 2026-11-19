@@ -507,6 +507,8 @@ export function createPlacement(host: PlacementHost) {
     if (host.getMode() === 'walk') return;
     const target = e.target as HTMLElement | null;
     if (target && target.closest && target.closest('input, textarea, select, [data-own-keys]')) return;
+    // an open dialog keeps the keyboard; R or Delete there must not touch the pieces behind it
+    if (document.querySelector('.pe-backdrop')) return;
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key;
     const s = getState();

@@ -59,6 +59,8 @@ export interface AppState {
   presets: RoomPreset[];
   /** the save-as-preset dialog: a room's pieces, or (roomId null) the picked pieces */
   presetSave: { roomId: string | null } | null;
+  /** the shopping list dialog is open */
+  shoppingOpen: boolean;
   /** a preset being tried in a room: see-through pieces, not part of the layout yet */
   group: GroupPlacing | null;
   past: Entry[][];
@@ -125,6 +127,7 @@ function initialState(): AppState {
     editor: null,
     presets: [],
     presetSave: null,
+    shoppingOpen: false,
     group: null,
     measureOn: false,
     measureText: '',
@@ -607,6 +610,9 @@ export const actions = {
   /** Open the save dialog for a room's pieces, or for the picked pieces (null). */
   openPresetSave(roomId: string | null): void {
     set({ presetSave: { roomId } });
+  },
+  setShoppingOpen(shoppingOpen: boolean): void {
+    set({ shoppingOpen });
   },
   closePresetSave(): void {
     set({ presetSave: null });

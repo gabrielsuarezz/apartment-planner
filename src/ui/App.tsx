@@ -7,6 +7,7 @@ import { Inspector } from './Inspector';
 import { Hint, IdentPanel, Joystick, LightBar, MeasureReadout, ModeBar, RoomsPanel, Toast, Toolbar } from './panels';
 import { PieceEditor } from './PieceEditor';
 import { PresetSaveDialog, PresetsPanel } from './Presets';
+import { ShoppingList } from './ShoppingList';
 
 const EngineContext = createContext<Engine | null>(null);
 export const useEngine = (): Engine | null => useContext(EngineContext);
@@ -78,6 +79,7 @@ export function App() {
         <Toast />
         <PieceEditor />
         <PresetSaveDialog />
+        <ShoppingList />
       </div>
     </EngineContext.Provider>
   );

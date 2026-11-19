@@ -34,7 +34,8 @@ through the same actions.
   bounds, rooms, surroundings), `catalog.ts` (resolving a placed piece to its exact spec:
   size option, color variant, your size edits), `layout.ts` (footprints, clearances,
   snapping, edits), `presets.ts` (the kinds of piece you can add in the app), `rooms.ts`
-  (room presets: saving a room or a group, and fitting it into any room), `units.ts`.
+  (room presets: saving a room or a group, and fitting it into any room), `shopping.ts`
+  (the shopping list's rows, totals and text), `units.ts`.
 - `src/data/`: what ships with the app. `plans/` (one file per floor plan, in feet),
   `catalog/ours.ts` (the real pieces we have picked, in inches), `catalog/basics.ts`
   (generic stand-ins at typical sizes), `index.ts` (registers plans and items, and holds
@@ -55,7 +56,7 @@ through the same actions.
   `ceiling.js` (pendant lights), `index.js` (the list of builders).
 - `src/ui/`: React panels. `App.tsx`, `panels.tsx`, `CatalogTray.tsx`, `Inspector.tsx`,
   `PieceEditor.tsx` (add or edit your own piece), `Presets.tsx` (the presets list, saving one,
-  and the card while one is tried in a room), `Gallery.tsx` (a contact sheet of every
+  and the card while one is tried in a room), `ShoppingList.tsx`, `Gallery.tsx` (a contact sheet of every
   model at `/?gallery=1`, with `&group=seating` or `&variants=1`).
 - `tests/unit/`, `tests/e2e/`: tests. `tests/capture.mjs` and `tests/probe.mjs` take
   screenshots for comparing the look before and after a change (`npm run shots`).
@@ -95,6 +96,10 @@ inches and never depends on a plan, so every piece works in any home.
   together (chairs at a table) move as one, and tabletop things stay on their tables. The
   card lists anything that does not fit (red outlines). Drag it, R tries the next turn,
   Enter or a click puts it down as one undo step, Esc lets it go.
+- Shopping list (toolbar): every real piece in the layout with how many, its status, price,
+  subtotal and link, and totals for all, bought and still to buy. Prices come from each
+  piece's price text, and pieces with none are counted apart. Stand-ins are listed separately
+  with no prices. Copy list puts it on the clipboard as plain text.
 - Sound on or off from the toolbar.
 
 ## Adding a furniture piece
@@ -157,8 +162,8 @@ Done:
 
 Next:
 - Deploy to Vercel (needs `npx vercel login` once).
-- Stage 4 (in progress): selecting several pieces and room presets are done. Still to do:
-  shopping list with a total, lamps that light at night, photo mode.
+- Stage 4 (in progress): selecting several pieces, room presets and the shopping list are
+  done. Still to do: lamps that light at night, photo mode.
 - Stage 5: calibrate a plan from a measured length, move walls, door-swing and walkway checks.
 - Stage 6: shared saving between devices (Vercel functions, Redis for documents, Blob for
   photos, a household passcode).

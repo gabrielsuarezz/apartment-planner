@@ -223,6 +223,7 @@ export function Toolbar() {
   return (
     <div className="tools panel" role="toolbar" aria-label="Tools">
       <button type="button" id="furnish-btn" aria-pressed={trayOpen} aria-controls="catalog" onClick={() => actions.setTrayOpen(!trayOpen)}>Furnish</button>
+      <button type="button" id="shop-btn" title="Shopping list: what this layout needs, with prices and totals" onClick={() => actions.setShoppingOpen(true)}>Shopping list</button>
       <span className="sep" />
       <span className="seg edit-only" role="group" aria-label="History">
         <button type="button" id="undo-btn" disabled={!canUndo} title="Undo (Ctrl+Z)" onClick={() => { play('undo'); actions.undo(); }}>Undo</button>
