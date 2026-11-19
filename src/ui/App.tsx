@@ -23,22 +23,35 @@ export function App() {
   const measureLabel = useRef<HTMLDivElement>(null);
   const minimap = useRef<HTMLCanvasElement>(null);
   const [engine, setEngine] = useState<Engine | null>(null);
+  // 'lost' while the graphics card has dropped the 3D view, 'failed' when 3D cannot start at all.
+  const [gl, setGl] = useState<'ok' | 'lost' | 'failed'>('ok');
+  // Bumped when the browser hands the 3D context back, which builds the engine again.
+  const [build, setBuild] = useState(0);
 
   useEffect(() => {
-    const e = createEngine({
-      stage: stage.current!,
-      labels: labels.current!,
-      clearLabels: clearLabels.current!,
-      measureLabel: measureLabel.current!,
-      minimap: minimap.current!
-    });
+    let e: Engine;
+    try {
+      e = createEngine({
+        stage: stage.current!,
+        labels: labels.current!,
+        clearLabels: clearLabels.current!,
+        measureLabel: measureLabel.current!,
+        minimap: minimap.current!,
+        onContextLost: () => setGl('lost'),
+        onContextRestored: () => { setGl('ok'); setBuild((n) => n + 1); }
+      });
+    } catch (err) {
+      console.error(err);
+      setGl('failed');
+      return;
+    }
     setEngine(e);
     (window as unknown as { __planner?: unknown }).__planner = e;
     return () => {
       e.dispose();
       setEngine(null);
     };
-  }, []);
+  }, [build]);
 
   useEffect(() => {
     document.body.dataset.mode = mode;
@@ -85,7 +98,32 @@ export function App() {
         <PresetSaveDialog />
         <ShoppingList />
         <PhotoBar />
+        {gl !== 'ok' && <GlNotice failed={gl === 'failed'} />}
       </div>
     </EngineContext.Provider>
+  );
+}
+
+/** Shown over the blank 3D view when the graphics card has dropped it. */
+function GlNotice({ failed }: { failed: boolean }) {
+  // The browser usually gives the view back within a second or two. If not, offer a reload.
+  const [slow, setSlow] = useState(failed);
+  useEffect(() => {
+    if (failed) return;
+    const t = window.setTimeout(() => setSlow(true), 4000);
+    return () => window.clearTimeout(t);
+  }, [failed]);
+  return (
+    <div id="gl-notice" className="panel" role="alert">
+      <strong>{failed ? '3D could not start' : 'The 3D view was interrupted'}</strong>
+      <p>
+        {failed
+          ? 'This browser did not give the page a 3D context. Check that hardware acceleration is on in the browser settings, then reload.'
+          : slow
+            ? 'The graphics card has not given it back yet. Reloading usually fixes it, and your layouts are saved. Closing other 3D tabs helps too.'
+            : 'The graphics card reset. Bringing it back…'}
+      </p>
+      {slow && <button type="button" className="primary" onClick={() => window.location.reload()}>Reload</button>}
+    </div>
   );
 }

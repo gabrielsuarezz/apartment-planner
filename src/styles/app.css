@@ -802,3 +802,30 @@ body[data-photo="on"] #measure-label { display: none !important; }
 #photo-bar .primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 #photo-bar .primary:hover { background: var(--accent); filter: brightness(1.08); }
 @media (max-width: 480px) { .pb-text { display: none; } }
+
+/* shown when the graphics card drops the 3D view */
+#gl-notice {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 15;
+  width: min(380px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 18px 20px;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+#gl-notice p { margin: 0; color: var(--muted); line-height: 1.45; }
+#gl-notice button {
+  margin-top: 4px;
+  padding: 7px 16px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}

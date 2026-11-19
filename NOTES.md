@@ -183,5 +183,7 @@ Next:
 - Real room dimensions from the leasing office would improve the B1 plan.
 - B1's compass orientation is unknown; the sun is aimed through the windows for looks.
 - Layouts are saved per device until stage 6.
+- If the graphics card drops the 3D view (a driver reset, or too many 3D tabs), a notice
+  shows and the view is rebuilt when Chrome gives it back, with a Reload button if it does not.
 - Phones: the toolbar is one row that scrolls sideways, and the plan panel steps aside
   while a piece's card is open. The rooms list still takes room when nothing is selected.

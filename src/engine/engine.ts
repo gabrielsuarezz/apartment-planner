@@ -29,6 +29,10 @@ export interface EngineEls {
   clearLabels: HTMLElement;
   measureLabel: HTMLElement;
   minimap: HTMLCanvasElement;
+  /** The graphics card dropped the 3D context (a driver reset, or too many open 3D pages). */
+  onContextLost?: () => void;
+  /** The browser gave the context back. The engine should then be built again. */
+  onContextRestored?: () => void;
 }
 
 export type Engine = ReturnType<typeof createEngine>;
@@ -62,6 +66,15 @@ export function createEngine(els: EngineEls) {
   stage.appendChild(renderer.domElement);
   const canvas = renderer.domElement;
   canvas.tabIndex = 0;
+  // A lost context leaves a blank canvas while the labels keep moving. Ask for it back, stop
+  // drawing until then, and let the app rebuild everything once it returns.
+  let contextLost = false;
+  on(canvas, 'webglcontextlost', (e: Event) => {
+    e.preventDefault();
+    contextLost = true;
+    els.onContextLost?.();
+  });
+  on(canvas, 'webglcontextrestored', () => els.onContextRestored?.());
   const outline = createOutline(renderer);
   sound.setMuted(!getState().sound);
   const playCue = (name: Cue | 'door'): void => sound.play(name);
@@ -935,6 +948,7 @@ export function createEngine(els: EngineEls) {
   }
 
   function frame(now: number): void {
+    if (contextLost) { raf = requestAnimationFrame(frame); return; }
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     stepTween(now);
