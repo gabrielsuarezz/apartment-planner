@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { sound } from '../engine/sound';
 import type { SoundName } from '../engine/sound';
 import { planFacts, roomInterior } from '../model/plan';
+import { roomEntries } from '../model/rooms';
 import type { Light, Mode } from '../model/types';
 import { fmtShort } from '../model/units';
-import { actions, currentLayout, currentPlan, GRIDS, planLayouts, useApp } from '../store';
+import { actions, currentEntries, currentLayout, currentPlan, GRIDS, planLayouts, useApp } from '../store';
 import { useEngine } from './App';
 
 const touchy = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
@@ -135,6 +136,8 @@ function LayoutControls() {
 /* ---------- rooms ---------- */
 export function RoomsPanel() {
   const plan = useApp((s) => currentPlan(s));
+  const entries = useApp((s) => currentEntries(s));
+  const editing = useApp((s) => s.mode !== 'walk');
   const engine = useEngine();
   const [open, setOpen] = useState(() => window.innerWidth > 720);
   return (
@@ -143,12 +146,22 @@ export function RoomsPanel() {
       <ul id="room-list">
         {plan.rooms.map((r) => {
           const { w, d } = roomInterior(r);
+          const furnished = editing && roomEntries(plan, r.id, entries).length > 0;
           return (
             <li key={r.id}>
-              <button type="button" onClick={() => engine?.focusRoom(r.id)}>
+              <button type="button" className="r-go" onClick={() => engine?.focusRoom(r.id)}>
                 <span className="r-name">{r.name}</span>
                 <span className="r-dim">{fmtShort(w)} × {fmtShort(d)}</span>
               </button>
+              {furnished && (
+                <button
+                  type="button"
+                  className="r-save"
+                  aria-label={`Save the ${r.name} as a preset`}
+                  title="Save this room's furniture as a preset to set up in any room of any plan"
+                  onClick={() => actions.openPresetSave(r.id)}
+                >Save</button>
+              )}
             </li>
           );
         })}

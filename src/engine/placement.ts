@@ -1,9 +1,10 @@
 /* Furniture in the scene: keeps one 3D object per placed piece in step with the store, sets
    small things down on whatever is under them, draws the selection footprint, clearance
-   guides and rotate handle, and handles hovering, dragging, turning and placing. */
+   guides and rotate handle, and handles hovering, dragging, turning and placing, including a
+   whole room preset being tried as a see-through group. */
 import * as T from 'three';
 import { FURNITURE } from './furniture.js';
-import { actions, currentEntries, currentPlan, getState, selectedEntries, selectedEntry, store, withRiders } from '../store';
+import { actions, currentEntries, currentPlan, getState, groupEntries, selectedEntries, selectedEntry, store, withRiders } from '../store';
 import type { AppState } from '../store';
 import { buildKey, placementOf, specFor } from '../model/catalog';
 import type { Catalog } from '../model/catalog';
@@ -85,8 +86,10 @@ export function createPlacement(host: PlacementHost) {
   let lifting = new Set<string>();
   let hovered: string | null = null;
   let lastSig = '';
-  // the ghost's height when it was put down, so the real piece can land from there
-  let lastGhost: { id: string; y: number; t: number } | null = null;
+  // each ghost's height when it was put down, so the real piece can land from there
+  const lastGhost = new Map<string, { y: number; t: number }>();
+  // dragging a see-through preset group: where the pointer started and the group's offset then
+  let groupDrag: { px: number; py: number; dx: number; dy: number; moved: boolean } | null = null;
 
   const accent = new T.Color(0x0d6b67), warn = new T.Color(0xd4573d);
   const okTint = new T.Color(0x0d6b67), badTint = new T.Color(0xb3321f);
@@ -94,6 +97,8 @@ export function createPlacement(host: PlacementHost) {
   const outlineMat = new T.LineBasicMaterial({ color: accent, depthTest: false, transparent: true });
   const fillMat = new T.MeshBasicMaterial({ color: accent, depthTest: false, transparent: true, opacity: 0.08 });
   const alignMat = new T.MeshBasicMaterial({ color: warn, depthTest: false, transparent: true, opacity: 0.9 });
+  const groupOkMat = new T.LineBasicMaterial({ color: accent, depthTest: false, transparent: true });
+  const groupBadMat = new T.LineBasicMaterial({ color: warn, depthTest: false, transparent: true });
   let aligned: Guide[] = [];
   const sel = new T.Group();
   sel.visible = false;
@@ -190,14 +195,17 @@ export function createPlacement(host: PlacementHost) {
     });
   }
 
-  function tintGhost(bad: boolean): void {
-    const p = getState().placing;
-    const o = p && objs.get(p.uid);
+  function tint(id: string, bad: boolean): void {
+    const o = objs.get(id);
     if (!o) return;
     eachMesh(o.obj, (c) => {
       const m = c.material as T.MeshStandardMaterial;
       if (m.emissive) m.emissive.copy(bad ? badTint : okTint);
     });
+  }
+  function tintGhost(bad: boolean): void {
+    const p = getState().placing;
+    if (p) tint(p.uid, bad);
   }
 
   function drop(id: string): void {
@@ -205,7 +213,7 @@ export function createPlacement(host: PlacementHost) {
     if (!o) return;
     group.remove(o.obj);
     const ghost = o.key.endsWith('|ghost');
-    if (ghost) lastGhost = { id, y: o.y, t: performance.now() };
+    if (ghost) lastGhost.set(id, { y: o.y, t: performance.now() });
     eachMesh(o.obj, (c) => {
       c.geometry.dispose();
       if (ghost) (c.material as T.Material).dispose();
@@ -218,21 +226,29 @@ export function createPlacement(host: PlacementHost) {
     const s = getState();
     const plan = currentPlan(s);
     const tops = topsFor(s);
+    const tried = groupEntries(s);
+    // the tried group's tabletop pieces stand on its own tables
+    const groupTops = tried.length ? surfaces(tried, s.items, planSurfaces(plan)) : tops;
     const want = new Map<string, { entry: Entry; ghost: boolean }>();
-    currentEntries(s).forEach((e) => want.set(e.uid, { entry: e, ghost: false }));
+    // while a preset is tried, what it would take away is out of sight
+    const away = new Set(s.group?.replace || []);
+    currentEntries(s).forEach((e) => { if (!away.has(e.uid)) want.set(e.uid, { entry: e, ghost: false }); });
     if (s.placing) want.set(s.placing.uid, { entry: s.placing, ghost: true });
+    tried.forEach((e) => want.set(e.uid, { entry: e, ghost: true }));
     for (const id of [...objs.keys()]) if (!want.has(id)) drop(id);
+    const now = performance.now();
+    for (const [id, g] of lastGhost) if (now - g.t > 1000) lastGhost.delete(id);
     want.forEach(({ entry, ghost }, id) => {
       const spec = buildSpec(entry, s.items, plan.ceiling);
       const where = placementOf(spec);
       const key = buildKey(spec) + (spec.ceilingIn ? `|c${spec.ceilingIn}` : '') + (ghost ? '|ghost' : '');
-      const rest = restingHeight(entry, s.items, tops);
+      const rest = restingHeight(entry, s.items, ghost && tried.length && s.placing?.uid !== id ? groupTops : tops);
       let o = objs.get(id);
       if (!o || o.key !== key) {
         const prev = o;
         // putting a piece down turns its ghost into the real thing over two store updates
-        const fromGhost = !prev && !ghost && lastGhost && lastGhost.id === id && performance.now() - lastGhost.t < 1000 ? lastGhost.y : null;
-        if (fromGhost != null) lastGhost = null;
+        const fromGhost = !prev && !ghost ? lastGhost.get(id)?.y ?? null : null;
+        if (fromGhost != null) lastGhost.delete(id);
         drop(id);
         const obj = FURNITURE.build(spec);
         obj.userData.uid = id;
@@ -261,6 +277,25 @@ export function createPlacement(host: PlacementHost) {
     handleAt = null;
     handle.visible = false;
     const s = getState();
+    const tried = groupEntries(s);
+    if (tried.length && host.getMode() !== 'walk') {
+      // a preset being tried: an outline on the floor under each piece, red where something is wrong
+      sel.visible = false;
+      const bad = new Set(s.group?.report.bad || []);
+      const tops = surfaces(tried, s.items, planSurfaces(currentPlan(s)));
+      for (const e of tried) {
+        const wrong = bad.has(e.uid);
+        tint(e.uid, wrong);
+        if (placementOf(specFor(e, s.items)) === 'surface') continue;
+        const y = restingHeight(e, s.items, tops) + 0.05;
+        const loop = new T.LineLoop(new T.BufferGeometry().setFromPoints(corners(entryObb(e, s.items)).map(([x, z]) => new T.Vector3(x, y, z))), wrong ? groupBadMat : groupOkMat);
+        loop.renderOrder = 998;
+        guides.add(loop);
+      }
+      actions.setOverlap(false);
+      host.invalidate();
+      return;
+    }
     const entry = selectedEntry(s);
     if (!entry || host.getMode() === 'walk') {
       sel.visible = false;
@@ -355,7 +390,7 @@ export function createPlacement(host: PlacementHost) {
   }
 
   const unsubscribe = store.subscribe((s, prev) => {
-    if (currentEntries(s) !== currentEntries(prev) || s.placing !== prev.placing || s.items !== prev.items || s.planId !== prev.planId) sync();
+    if (currentEntries(s) !== currentEntries(prev) || s.placing !== prev.placing || s.group !== prev.group || s.items !== prev.items || s.planId !== prev.planId) sync();
     else if (s.selection !== prev.selection || s.selected !== prev.selected || s.mode !== prev.mode) drawSelection();
   });
 
@@ -493,6 +528,20 @@ export function createPlacement(host: PlacementHost) {
       return;
     }
     if (mod || e.altKey) return;
+    if (s.group) {
+      // a preset being tried: R steps through the four turns, Enter puts it down, Esc lets it go
+      const step = e.shiftKey ? 0.5 : SNAP;
+      if (k === 'r' || k === 'R') { actions.cycleGroupFit(e.shiftKey ? -1 : 1); host.cue('rotate'); }
+      else if (k === 'Enter') commitGroup();
+      else if (k === 'Escape' || k === 'Delete' || k === 'Backspace') { actions.cancelGroup(); host.cue('remove'); }
+      else if (k === 'ArrowLeft') actions.nudgeGroup(-step, 0);
+      else if (k === 'ArrowRight') actions.nudgeGroup(step, 0);
+      else if (k === 'ArrowUp') actions.nudgeGroup(0, -step);
+      else if (k === 'ArrowDown') actions.nudgeGroup(0, step);
+      else return;
+      e.preventDefault();
+      return;
+    }
     if (!s.selected && !s.placing) return;
     const step = e.shiftKey ? 0.5 : SNAP;
     if (k === 'r' || k === 'R') { actions.rotateSelected(e.shiftKey ? 15 : 90); host.cue('rotate'); e.preventDefault(); }
@@ -517,6 +566,27 @@ export function createPlacement(host: PlacementHost) {
     let o: T.Object3D | null = hit.object;
     while (o && !o.userData.uid) o = o.parent;
     return o ? (o.userData.uid as string) : null;
+  }
+
+  /** The see-through piece of a tried preset under the pointer, if any. */
+  function hitGhost(e: PointerLike): string | null {
+    const ids = new Set(groupEntries().map((x) => x.uid));
+    if (!ids.size) return null;
+    host.setRay(e);
+    const hit = host.ray.intersectObjects(group.children.filter((o) => ids.has(o.userData.uid)), true)[0];
+    let o: T.Object3D | null = hit ? hit.object : null;
+    while (o && !o.userData.uid) o = o.parent;
+    return o ? (o.userData.uid as string) : null;
+  }
+
+  /** Puts a tried preset down as real pieces. */
+  function commitGroup(): boolean {
+    const g = getState().group;
+    if (!g) return false;
+    const wrong = g.report.problems > 0;
+    if (!actions.commitGroup()) return false;
+    host.cue(wrong ? 'warn' : 'place');
+    return true;
   }
 
   function onHandle(e: PointerLike): boolean {
@@ -565,9 +635,18 @@ export function createPlacement(host: PlacementHost) {
     /** The rotate knob, for tests that need to find it on screen. */
     knob,
     /** True while a piece is being dragged or turned. */
-    isDragging: (): boolean => !!drag,
+    isDragging: (): boolean => !!drag || !!groupDrag,
     pointerDown(e: PointerEvent): boolean {
       const s = getState();
+      if (s.group) {
+        // a tried preset: press on any of its pieces to drag the whole group; a click puts it down
+        if (!hitGhost(e)) return false;
+        const p = host.floorPoint(e, 0);
+        if (!p) return false;
+        groupDrag = { px: p.x, py: p.z, dx: s.group.dx, dy: s.group.dy, moved: false };
+        host.cue('pick');
+        return true;
+      }
       if (s.placing) {
         movePlacingTo(e);
         commitPlacing();
@@ -621,6 +700,15 @@ export function createPlacement(host: PlacementHost) {
       return true;
     },
     pointerMove(e: PointerEvent): boolean {
+      if (groupDrag) {
+        const g = groupDrag;
+        const p = host.floorPoint(e, 0);
+        if (!p) return true;
+        if (Math.hypot(p.x - g.px, p.z - g.py) > 0.15) g.moved = true;
+        const free = !!e.altKey;
+        actions.moveGroup(onGrid(g.dx + p.x - g.px, free), onGrid(g.dy + p.z - g.py, free));
+        return true;
+      }
       if (!drag) return false;
       const d = drag;
       const s = getState();
@@ -658,6 +746,13 @@ export function createPlacement(host: PlacementHost) {
       return true;
     },
     pointerUp(): boolean {
+      if (groupDrag) {
+        const g = groupDrag;
+        groupDrag = null;
+        if (!g.moved) commitGroup();
+        else host.cue(getState().group?.report.problems ? 'warn' : 'drop');
+        return true;
+      }
       if (!drag) return false;
       const d = drag;
       drag = null;
@@ -676,6 +771,10 @@ export function createPlacement(host: PlacementHost) {
     hover(e: PointerLike | null): 'handle' | 'piece' | null {
       let next: string | null = null;
       let kind: 'handle' | 'piece' | null = null;
+      if (getState().group) {
+        hovered = null;
+        return e && !groupDrag && hitGhost(e) ? 'piece' : null;
+      }
       if (e && !drag && !getState().placing && host.getMode() !== 'walk') {
         if (onHandle(e)) kind = 'handle';
         else {
@@ -689,7 +788,7 @@ export function createPlacement(host: PlacementHost) {
     /** Objects to outline: the picked pieces, and the one under the pointer. */
     highlights(): { selected: T.Object3D[]; hover: T.Object3D[] } {
       const s = getState();
-      if (host.getMode() === 'walk' || s.placing) return { selected: [], hover: [] };
+      if (host.getMode() === 'walk' || s.placing || s.group) return { selected: [], hover: [] };
       const picked = s.selection.map((id) => objs.get(id)?.obj).filter((o): o is T.Object3D => !!o);
       const over = hovered && !s.selection.includes(hovered) ? objs.get(hovered)?.obj : undefined;
       return { selected: picked, hover: over ? [over] : [] };
@@ -820,7 +919,7 @@ export function createPlacement(host: PlacementHost) {
       knobMat.dispose();
       stemMat.dispose();
       knobTex.dispose();
-      [lineMat, outlineMat, fillMat, alignMat].forEach((m) => m.dispose());
+      [lineMat, outlineMat, fillMat, alignMat, groupOkMat, groupBadMat].forEach((m) => m.dispose());
       host.scene.remove(group, sel, guides, handle);
     }
   };

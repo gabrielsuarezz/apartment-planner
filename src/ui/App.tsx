@@ -6,6 +6,7 @@ import { CatalogTray } from './CatalogTray';
 import { Inspector } from './Inspector';
 import { Hint, IdentPanel, Joystick, LightBar, MeasureReadout, ModeBar, RoomsPanel, Toast, Toolbar } from './panels';
 import { PieceEditor } from './PieceEditor';
+import { PresetSaveDialog, PresetsPanel } from './Presets';
 
 const EngineContext = createContext<Engine | null>(null);
 export const useEngine = (): Engine | null => useContext(EngineContext);
@@ -13,7 +14,7 @@ export const useEngine = (): Engine | null => useContext(EngineContext);
 export function App() {
   const mode = useApp((s) => s.mode);
   const trayOpen = useApp((s) => s.trayOpen);
-  const cardOpen = useApp((s) => !!(s.selected || s.placing));
+  const cardOpen = useApp((s) => !!(s.selected || s.placing || s.group));
   const stage = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
   const clearLabels = useRef<HTMLDivElement>(null);
@@ -57,6 +58,7 @@ export function App() {
         <div className="side">
           <IdentPanel />
           <RoomsPanel />
+          <PresetsPanel />
         </div>
 
         <div className="topright">
@@ -75,6 +77,7 @@ export function App() {
         <Joystick />
         <Toast />
         <PieceEditor />
+        <PresetSaveDialog />
       </div>
     </EngineContext.Provider>
   );

@@ -86,42 +86,55 @@ the decisions behind the code, the traps already found, and the detailed plan fo
 - Screenshots: `node tests/probe.mjs --jobs tests/shots/jobs.json --out tests/shots/probe`.
   Jobs take `query`, `evalFile` (one file or a list sharing one scope; `tests/shots/furnish.js`
   and `tests/shots/tabletop.js` furnish B1), `eval`, `wait`, `settle`, `after`, `size`, `ui`.
-  `tests/shots/` is git-ignored. Always look at the pictures, not just the exit code.
+  `tests/shots/presets.js` (after those two) saves B1 presets and switches to the sample plan,
+  with `tryIn(name, room)`. `tests/shots/` is git-ignored. Always look at the pictures, not
+  just the exit code.
 - Catalog contact sheet: `/?gallery=1&group=decor&variants=1`.
 - Test hooks: `window.__app` (store, actions) and `window.__planner.debug` (scene, renderer,
   cameras, apt, placement with `knob` and `highlights()`).
 
+## Room presets (done)
+
+- `src/model/rooms.ts` is pure and tested (`tests/unit/rooms.test.ts`). A `RoomPreset` is
+  `kind: 'room'` (frame = the room's clear floor) or `'group'` (frame = the box around the
+  picked footprints). Pieces are in feet from the frame center. A tabletop piece names its
+  host by index (`on`). Floor, rug and wall pieces record `walls`: the gap to each wall of
+  their own room they stood within 1.5 ft of (`NEAR`), on the plan's sides n/e/s/w.
+- `roomBox(plan, room)` is the clear floor measured from `plan.walls`: each side comes in by
+  half the thickness of the wall covering most of it, and a side with no wall stays at the
+  rect line (`walled[side]` false). `roomInterior`'s flat 0.45 ft trim was off by up to
+  1.3 in against B1's 0.67 ft exterior walls. A short stub of thick wall must not decide a
+  side: B1's living room east side is 1.1 ft of 0.67 ft wall, then 13.6 ft of 0.375 ft wall.
+- Fitting (`fitPreset`, all four turns, best first):
+  - Positions and `walls` sides rotate with the turn (`turnSide`).
+  - Pieces less than 9 in apart move as one cluster (union-find; rugs never join). Riders
+    follow their host.
+  - Per axis, a cluster against both walls is centered between the gaps, against one wall it
+    keeps that gap. A free cluster facing an anchored one (overlapping across the axis, within
+    3 ft) keeps its distance to it; that keeps the coffee table in front of the sofa. Otherwise
+    a room preset keeps the proportional position and a group stays centered as a block.
+  - Negative saved gaps (a piece saved slightly into a wall) count as flush.
+  - Wall pieces then snap to the real wall face (`snapToWall`, reach 1 ft) when one faces the
+    same way.
+- Scoring (`scoreFit`, also used live while dragging): overlaps between floor pieces except
+  the pairs that overlapped when saved (`allowed`, for tucked-in chairs), walls, built-ins,
+  furniture that stays, wall pieces with no wall behind them (an open side), and sticking out
+  of the room box or polygon. Ties go to the closest shape match (room presets only), then
+  the smaller turn.
+- Store: `presets` (saved in the library; `cleanPreset` drops a preset whose pieces are
+  malformed rather than renumbering hosts), `presetSave` (the dialog), `group` (the tried
+  preset: fits, index, drag offset, live report, and `replace`). The store scores with the
+  colliders the engine registers through `setColliderSource`; without an engine (unit tests)
+  only the room's shape counts. `groupEntries(s)` gives the ghost pieces where they are now.
+- Engine: ghosts are built like `placing` (see-through, tinted red when in `report.bad`),
+  with floor outlines. What `replace` would take away is hidden while trying. Pressing on a
+  ghost drags the group (grid-snapped offset, Alt free). A press without moving, Enter or
+  the card's Place it puts it down in one commit. R and Shift+R step through the fits.
+- A room's pieces are those whose center `roomAt` gives as that room. B1's living room rect
+  runs to the island, so its counter stools count as living room pieces; save a picked group
+  to leave them out.
+
 ## Next: the rest of stage 4
-
-### Room presets
-
-- `src/model/rooms.ts`, pure, with tests:
-  - `PresetPiece { item, size?, variant?, elev?, x, y, rot }`, positions in feet from the frame
-    center.
-  - `RoomPreset { id, name, roomType?, w, d, pieces, createdAt, from? }`.
-  - `presetFromRoom(plan, roomId, entries, catalog, name, id)`: pieces whose center is inside
-    the room; the frame is the room's clear interior (`roomBox`: rect inset by half a wall).
-  - `presetFromEntries(plan, chosen, catalog, name, id)`: the frame is the box around the
-    footprints.
-  - `fitPreset(preset, plan, roomId, catalog, { walls, others, makeUid })`: returns
-    `PresetFit[]`, best first, one per quarter turn.
-- Fitting:
-  - Rotate the frame for the turn (90 and 270 swap w and d).
-  - Then map each piece axis by axis. A piece within about 1.5 ft of a frame side keeps that
-    gap to the matching room side. A piece near both sides of an axis is centered. Anything
-    else keeps its proportional position. Never scale furniture.
-  - Surface pieces keep their offset from their host. Wall pieces stay anchored and keep
-    their height.
-- Scoring: count overlaps between floor pieces, overlaps with walls and fixtures (the
-  engine's `apt.colliders`), overlaps with furniture already in the room, and pieces sticking
-  out of the room or its polygon. Fewer is better; ties go to the closest aspect match, then
-  to turn 0. Each problem gets a short note, for example "The Sofa sticks out by 7 in."
-- Store and UI:
-  - Presets are saved in the library (IndexedDB, `src/store/library.ts`, with validation).
-  - "Save as preset" goes on the group card and on each room in the rooms panel.
-  - A presets panel offers "apply to room".
-  - Applying shows a ghost group (like `placing`, but a list). Drag it, R steps through the
-    four fits, Enter or a click places it as one undo step, Esc cancels.
 
 ### Shopping list
 

@@ -33,13 +33,14 @@ through the same actions.
 - `src/model/`: pure logic with unit tests. `types.ts` (data shapes), `plan.ts` (openings,
   bounds, rooms, surroundings), `catalog.ts` (resolving a placed piece to its exact spec:
   size option, color variant, your size edits), `layout.ts` (footprints, clearances,
-  snapping, edits), `presets.ts` (the kinds of piece you can add in the app), `units.ts`.
+  snapping, edits), `presets.ts` (the kinds of piece you can add in the app), `rooms.ts`
+  (room presets: saving a room or a group, and fitting it into any room), `units.ts`.
 - `src/data/`: what ships with the app. `plans/` (one file per floor plan, in feet),
   `catalog/ours.ts` (the real pieces we have picked, in inches), `catalog/basics.ts`
   (generic stand-ins at typical sizes), `index.ts` (registers plans and items, and holds
   each plan's starting layout).
 - `src/store/`: `index.ts` (state and every action, including undo), `library.ts` (saving
-  on this device: layouts, your own pieces, your size edits), `prefs.ts` (per-device
+  on this device: layouts, your own pieces, your size edits, room presets), `prefs.ts` (per-device
   settings and URL options).
 - `src/engine/`: three.js only. `engine.ts` (views, walls, walking, doors, measuring,
   minimap), `placement.ts` (furniture objects, resting heights, selection guides, the rotate
@@ -53,7 +54,8 @@ through the same actions.
   art, mirrors, curtains), `tabletop.js` (vases, books, bowls, candles, small plants),
   `ceiling.js` (pendant lights), `index.js` (the list of builders).
 - `src/ui/`: React panels. `App.tsx`, `panels.tsx`, `CatalogTray.tsx`, `Inspector.tsx`,
-  `PieceEditor.tsx` (add or edit your own piece), `Gallery.tsx` (a contact sheet of every
+  `PieceEditor.tsx` (add or edit your own piece), `Presets.tsx` (the presets list, saving one,
+  and the card while one is tried in a room), `Gallery.tsx` (a contact sheet of every
   model at `/?gallery=1`, with `&group=seating` or `&variants=1`).
 - `tests/unit/`, `tests/e2e/`: tests. `tests/capture.mjs` and `tests/probe.mjs` take
   screenshots for comparing the look before and after a change (`npm run shots`).
@@ -86,6 +88,13 @@ inches and never depends on a plan, so every piece works in any home.
 - Pick several pieces with Shift+click, Shift-drag a box over the floor, or Ctrl+A. Drag
   any of them to move all, R turns them together, Ctrl+D copies them, Delete removes them.
   A click on one of them picks just that one; Esc lets go.
+- Room presets: Save next to a furnished room in the Rooms list, or Save as preset on the
+  card of several picked pieces. In Presets, "Try in a room" sets it up in any room of any
+  plan as see-through pieces, at the best of four turns, and can take away what is in the
+  room now. Pieces that stood against a wall go against the matching wall, pieces close
+  together (chairs at a table) move as one, and tabletop things stay on their tables. The
+  card lists anything that does not fit (red outlines). Drag it, R tries the next turn,
+  Enter or a click puts it down as one undo step, Esc lets it go.
 - Sound on or off from the toolbar.
 
 ## Adding a furniture piece
@@ -148,8 +157,8 @@ Done:
 
 Next:
 - Deploy to Vercel (needs `npx vercel login` once).
-- Stage 4 (in progress): selecting several pieces is done. Still to do: room presets that
-  carry between plans, shopping list with a total, lamps that light at night, photo mode.
+- Stage 4 (in progress): selecting several pieces and room presets are done. Still to do:
+  shopping list with a total, lamps that light at night, photo mode.
 - Stage 5: calibrate a plan from a measured length, move walls, door-swing and walkway checks.
 - Stage 6: shared saving between devices (Vercel functions, Redis for documents, Blob for
   photos, a household passcode).

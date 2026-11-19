@@ -418,6 +418,8 @@ export function createEngine(els: EngineEls) {
       return [Math.max(B.x0 + 3, Math.min(B.x1 - 3, t.x)), Math.max(B.y0 + 3, Math.min(B.y1 - 3, t.z))];
     }
   });
+  // room presets are checked against the same walls and built-ins
+  actions.setColliderSource(() => (built ? apt.colliders : []));
 
   const visuals = initVisuals({
     renderer, scene, plan, B, sun, hemi, fill, pointLights, M, invalidate,
@@ -439,7 +441,7 @@ export function createEngine(els: EngineEls) {
       planCtl.enabled = false;
       canvas.setPointerCapture(e.pointerId);
       canvas.style.cursor = 'grabbing';
-    } else if (e.shiftKey && !getState().placing) {
+    } else if (e.shiftKey && !getState().placing && !getState().group) {
       boxing = true;
       orbit.enabled = false;
       planCtl.enabled = false;
@@ -949,6 +951,12 @@ export function createEngine(els: EngineEls) {
     /** Handles for tuning and tests; nothing in the app depends on this. */
     debug: { scene, renderer, visuals, placement, sun, hemi, fill, pointLights, cameras: { persp, ortho, walkCam }, get apt() { return apt; } },
     focusRoom,
+    /** Tries a room preset in a room of this plan and brings the room into view. */
+    tryPreset(presetId: string, roomId: string, replace = false): boolean {
+      if (!actions.applyPreset(presetId, roomId, replace)) return false;
+      focusRoom(roomId);
+      return true;
+    },
     resetView(): void {
       if (mode === 'overview') homeOverview();
       else if (mode === 'plan') homePlan();
@@ -989,6 +997,7 @@ export function createEngine(els: EngineEls) {
       themeWatch.disconnect();
       sizeWatch.disconnect();
       placement.dispose();
+      actions.setColliderSource(() => []);
       outline.dispose();
       if (document.pointerLockElement === canvas) document.exitPointerLock();
       orbit.dispose();

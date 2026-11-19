@@ -7,6 +7,9 @@ import type { Catalog } from '../model/catalog';
 import { mergeCatalog, ownItemId, specFor, swapOptions } from '../model/catalog';
 import { rotateAbout } from '../model/geometry';
 import { carried, cloneEntries, elevated, footprint, newLayout, planSurfaces, ridersOf, rotated, seedEntries, swapped, wrapRot } from '../model/layout';
+import type { Collider } from '../model/layout';
+import { fitPreset, presetFromEntries, presetFromRoom, roomEntries, scoreFit, shiftedEntries } from '../model/rooms';
+import type { FitReport, PresetFit, RoomPreset } from '../model/rooms';
 import type { CatalogItem, Entry, ItemOverride, Layout, Light, Mode, Plan, Status, WallMode } from '../model/types';
 import { uid } from '../model/units';
 import { loadLibrary, saveLibrary } from './library';
@@ -52,8 +55,30 @@ export interface AppState {
   thumbs: Record<string, string>;
   /** the add-or-edit piece dialog: null when closed, id null for a new piece */
   editor: { id: string | null } | null;
+  /** saved room presets, shared by every plan */
+  presets: RoomPreset[];
+  /** the save-as-preset dialog: a room's pieces, or (roomId null) the picked pieces */
+  presetSave: { roomId: string | null } | null;
+  /** a preset being tried in a room: see-through pieces, not part of the layout yet */
+  group: GroupPlacing | null;
   past: Entry[][];
   future: Entry[][];
+}
+
+export interface GroupPlacing {
+  presetId: string;
+  name: string;
+  roomId: string;
+  /** one per quarter turn, best first */
+  fits: PresetFit[];
+  index: number;
+  /** how far the group has been dragged from where the fit put it, in feet */
+  dx: number;
+  dy: number;
+  /** what is wrong where it is now */
+  report: FitReport;
+  /** pieces already in the room that placing it takes away */
+  replace: string[];
 }
 
 const HISTORY_LIMIT = 100;
@@ -98,6 +123,9 @@ function initialState(): AppState {
     trayOpen: flag('tray', prefs.get('tray', typeof innerWidth === 'undefined' || innerWidth > 720)),
     trayGroup: prefs.get('trayGroup', 'ours'),
     editor: null,
+    presets: [],
+    presetSave: null,
+    group: null,
     measureOn: false,
     measureText: '',
     selected: null,
@@ -135,6 +163,37 @@ export const selectedEntries = (s: AppState = getState()): Entry[] => {
   const entries = currentEntries(s);
   return s.selection.map((id) => entries.find((e) => e.uid === id)).filter((e): e is Entry => !!e);
 };
+
+const NO_GHOSTS: Entry[] = [];
+const ghostCache = new WeakMap<GroupPlacing, Entry[]>();
+/** The see-through pieces of a preset being tried, where they are right now. */
+export const groupEntries = (s: AppState = getState()): Entry[] => {
+  const g = s.group;
+  if (!g) return NO_GHOSTS;
+  let list = ghostCache.get(g);
+  if (!list) {
+    list = shiftedEntries(g.fits[g.index].entries, g.dx, g.dy);
+    ghostCache.set(g, list);
+  }
+  return list;
+};
+
+// The walls and built-ins of the plan on screen, which the 3D builder knows. The engine
+// registers them; without an engine (tests), presets are judged on the room's shape alone.
+let colliderSource: () => Collider[] = () => [];
+
+/** A tried preset with its problems worked out again for where it is now. */
+function rescored(g: GroupPlacing): GroupPlacing {
+  const s = getState();
+  const plan = currentPlan(s);
+  const room = plan.rooms.find((r) => r.id === g.roomId);
+  if (!room) return g;
+  const fit = g.fits[g.index];
+  const gone = new Set(g.replace);
+  const others = currentEntries(s).filter((e) => !gone.has(e.uid));
+  const report = scoreFit(shiftedEntries(fit.entries, g.dx, g.dy), { plan, room, catalog: s.items, walls: colliderSource(), others, allowed: fit.allowed });
+  return { ...g, report };
+}
 
 /** The selection made of these pieces, with the last one showing its card. */
 const choose = (ids: string[]): Pick<AppState, 'selection' | 'selected'> => ({ selection: ids, selected: ids.length ? ids[ids.length - 1] : null });
@@ -451,7 +510,7 @@ export const actions = {
   resetLayout(): void {
     const s = getState();
     commit(seedEntries(STARTING_LAYOUTS[s.planId] || []));
-    set({ ...NONE, placing: null, placingSticky: false });
+    set({ ...NONE, placing: null, placingSticky: false, group: null });
     actions.toast('Furniture reset to the starting layout');
   },
 
@@ -485,7 +544,8 @@ export const actions = {
       items: mergeCatalog(BUILTIN_ITEMS, ownItems, overrides),
       past: [], future: [],
       ...NONE,
-      placing: s.placing && s.placing.item === id ? null : s.placing
+      placing: s.placing && s.placing.item === id ? null : s.placing,
+      group: s.group?.fits.some((f) => f.entries.some((e) => e.item === id)) ? null : s.group
     });
     actions.toast(`Deleted ${item.name}`);
   },
@@ -520,7 +580,7 @@ export const actions = {
 
   /* ----- placing a new piece ----- */
   setPlacing(entry: Entry | null, sticky = false): void {
-    set({ placing: entry, placingSticky: !!entry && sticky, ...(entry ? NONE : {}) });
+    set({ placing: entry, placingSticky: !!entry && sticky, ...(entry ? { ...NONE, group: null } : {}) });
   },
   movePlacing(x: number, y: number, rot?: number): void {
     const p = getState().placing;
@@ -539,12 +599,113 @@ export const actions = {
     if (getState().placing) set({ placing: null, placingSticky: false });
   },
 
+  /* ----- room presets ----- */
+  /** Let the engine supply the walls and built-ins presets are checked against. */
+  setColliderSource(fn: () => Collider[]): void {
+    colliderSource = fn;
+  },
+  /** Open the save dialog for a room's pieces, or for the picked pieces (null). */
+  openPresetSave(roomId: string | null): void {
+    set({ presetSave: { roomId } });
+  },
+  closePresetSave(): void {
+    set({ presetSave: null });
+  },
+  /** Save a room's pieces, or the picked pieces and what rests on them, as a preset. */
+  savePreset(name: string, roomId: string | null): RoomPreset | null {
+    const s = getState();
+    const plan = currentPlan(s);
+    const clean = name.trim() || 'Preset';
+    const id = `preset-${uid()}`;
+    const preset = roomId
+      ? presetFromRoom(plan, roomId, currentEntries(s), s.items, clean, id)
+      : presetFromEntries(plan, withRiders(s.selection).map((u) => currentEntries(s).find((e) => e.uid === u)).filter((e): e is Entry => !!e), s.items, clean, id);
+    if (!preset) {
+      actions.toast(roomId ? 'There is nothing in that room to save' : 'Pick some pieces to save first');
+      return null;
+    }
+    set({ presets: [...s.presets, preset], presetSave: null });
+    actions.toast(`Saved “${clean}”: ${preset.pieces.length} ${preset.pieces.length === 1 ? 'piece' : 'pieces'}`);
+    return preset;
+  },
+  renamePreset(id: string, name: string): void {
+    const s = getState();
+    if (!name.trim()) return;
+    set({ presets: s.presets.map((p) => (p.id === id ? { ...p, name: name.trim() } : p)) });
+  },
+  deletePreset(id: string): void {
+    const s = getState();
+    const p = s.presets.find((x) => x.id === id);
+    if (!p) return;
+    set({ presets: s.presets.filter((x) => x.id !== id), group: s.group?.presetId === id ? null : s.group });
+    actions.toast(`Deleted “${p.name}”`);
+  },
+  /**
+   * Try a preset in a room of the plan on screen: works out all four turns and shows the best
+   * as see-through pieces to drag and turn before placing. With `replace`, what is in the room
+   * now is taken away when it is placed. Returns false when nothing can be tried.
+   */
+  applyPreset(presetId: string, roomId: string, replace = false): boolean {
+    const s = getState();
+    const preset = s.presets.find((p) => p.id === presetId);
+    const plan = currentPlan(s);
+    if (!preset || !plan.rooms.some((r) => r.id === roomId)) return false;
+    const gone = replace ? withRiders(roomEntries(plan, roomId, currentEntries(s)).map((e) => e.uid)) : [];
+    const others = currentEntries(s).filter((e) => !gone.includes(e.uid));
+    const fits = fitPreset(preset, plan, roomId, s.items, { walls: colliderSource(), others });
+    if (!fits.length || !fits[0].entries.length) {
+      actions.toast('None of the pieces in that preset are in the catalog any more');
+      return false;
+    }
+    const f = fits[0];
+    gesture = null;
+    set({
+      group: { presetId, name: preset.name, roomId, fits, index: 0, dx: 0, dy: 0, report: { problems: f.problems, notes: f.notes, bad: f.bad }, replace: gone },
+      placing: null, placingSticky: false, ...NONE
+    });
+    return true;
+  },
+  /** Move the see-through group to an offset from where its fit put it. */
+  moveGroup(dx: number, dy: number): void {
+    const g = getState().group;
+    if (!g || (g.dx === dx && g.dy === dy)) return;
+    set({ group: rescored({ ...g, dx, dy }) });
+  },
+  nudgeGroup(dx: number, dy: number): void {
+    const g = getState().group;
+    if (g) actions.moveGroup(g.dx + dx, g.dy + dy);
+  },
+  /** Step to the next (1) or previous (-1) of the four turns, back where that fit puts it. */
+  cycleGroupFit(dir: 1 | -1 = 1): void {
+    const g = getState().group;
+    if (!g || g.fits.length < 2) return;
+    const index = (g.index + dir + g.fits.length) % g.fits.length;
+    set({ group: rescored({ ...g, index, dx: 0, dy: 0 }) });
+  },
+  /** Put the tried preset down as real pieces, in one undo step. Returns how many were placed. */
+  commitGroup(): number {
+    const s = getState();
+    const g = s.group;
+    if (!g) return 0;
+    const placed = groupEntries(s);
+    const gone = new Set(g.replace);
+    set({ group: null });
+    commit([...currentEntries(s).filter((e) => !gone.has(e.uid)), ...placed]);
+    set(choose(placed.map((e) => e.uid)));
+    const problems = g.report.problems;
+    actions.toast(`Placed “${g.name}”${problems ? `. ${problems === 1 ? 'One thing needs' : `${problems} things need`} a look.` : ''}`);
+    return placed.length;
+  },
+  cancelGroup(): void {
+    if (getState().group) set({ group: null });
+  },
+
   /* ----- layouts ----- */
   switchLayout(id: string): void {
     const s = getState();
     if (!s.layouts[id] || id === s.layoutId) return;
     gesture = null;
-    set({ layoutId: id, ...NONE, placing: null, placingSticky: false, past: [], future: [] });
+    set({ layoutId: id, ...NONE, placing: null, placingSticky: false, group: null, past: [], future: [] });
     prefs.set('layout:' + s.planId, id);
   },
   createLayout(name: string, from: 'starting' | 'copy' | 'empty'): void {
@@ -580,14 +741,14 @@ export const actions = {
     const s = getState();
     if (!s.plans[id] || id === s.planId) return;
     gesture = null;
-    set({ planId: id, ...NONE, placing: null, placingSticky: false, past: [], future: [], measureOn: false, overlap: false });
+    set({ planId: id, ...NONE, placing: null, placingSticky: false, group: null, past: [], future: [], measureOn: false, overlap: false });
     prefs.set('plan', id);
     ensureLayout();
   },
 
   /* ----- view ----- */
   setMode(mode: Mode): void {
-    set({ mode, ...(mode === 'walk' ? { measureOn: false, placing: null, placingSticky: false, ...NONE } : {}) });
+    set({ mode, ...(mode === 'walk' ? { measureOn: false, placing: null, placingSticky: false, group: null, ...NONE } : {}) });
     prefs.set('mode', mode);
   },
   setLight(light: Light): void {
@@ -684,6 +845,7 @@ export async function initStore(): Promise<void> {
       seeded: saved.seeded,
       ownItems: saved.ownItems,
       overrides: saved.overrides,
+      presets: saved.presets,
       items: mergeCatalog(BUILTIN_ITEMS, saved.ownItems, saved.overrides)
     });
   }
@@ -693,11 +855,11 @@ export async function initStore(): Promise<void> {
   if (fresh || saving) return;
   saving = true;
   store.subscribe((s, prev) => {
-    if (s.layouts === prev.layouts && s.seeded === prev.seeded && s.ownItems === prev.ownItems && s.overrides === prev.overrides) return;
+    if (s.layouts === prev.layouts && s.seeded === prev.seeded && s.ownItems === prev.ownItems && s.overrides === prev.overrides && s.presets === prev.presets) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       const now = getState();
-      void saveLibrary({ layouts: now.layouts, seeded: now.seeded, ownItems: now.ownItems, overrides: now.overrides });
+      void saveLibrary({ layouts: now.layouts, seeded: now.seeded, ownItems: now.ownItems, overrides: now.overrides, presets: now.presets });
     }, 400);
   });
 }

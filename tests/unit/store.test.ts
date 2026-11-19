@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { planSurfaces, restingHeight, surfaces } from '../../src/model/layout';
-import { actions, currentEntries, currentLayout, currentPlan, getState, initStore, planLayouts, selectedEntry, store } from '../../src/store';
+import { actions, currentEntries, currentLayout, currentPlan, getState, groupEntries, initStore, planLayouts, selectedEntry, store } from '../../src/store';
+import { cleanPreset } from '../../src/store/library';
 
 const entries = () => currentEntries();
 const byItem = (item: string) => entries().find((e) => e.item === item)!;
@@ -613,5 +614,112 @@ describe('layouts and plans', () => {
     actions.setMode('walk');
     expect(getState()).toMatchObject({ selected: null, measureOn: false, placing: null });
     actions.setMode('overview');
+  });
+});
+
+describe('room presets', () => {
+  beforeEach(() => {
+    store.setState({ presets: [], group: null, presetSave: null });
+  });
+  const living = () => entries().filter((e) => ['offerup-curved-boucle-sofa', 'ikea-stockholm-oval-walnut', 'tv-4k-led'].includes(e.item) && e.x < 27);
+
+  it('saves what is in a room, and says so when the room is empty', () => {
+    const p = actions.savePreset('  Lounge  ', 'living')!;
+    expect(p.name).toBe('Lounge');
+    expect(p.kind).toBe('room');
+    expect(p.pieces.map((x) => x.item).sort()).toEqual(['ikea-stockholm-oval-walnut', 'offerup-curved-boucle-sofa', 'tv-4k-led']);
+    expect(getState().presets).toHaveLength(1);
+    expect(actions.savePreset('Nothing', 'laundry')).toBeNull();
+    expect(getState().presets).toHaveLength(1);
+  });
+
+  it('saves the picked pieces with what rests on them', () => {
+    const table = byItem('ikea-stockholm-oval-walnut');
+    actions.addEntry({ uid: 'vase1', item: 'basic-vase', x: table.x, y: table.y, rot: 0 }, false);
+    actions.selectMany([byItem('offerup-curved-boucle-sofa').uid, table.uid]);
+    const p = actions.savePreset('Sofa and table', null)!;
+    expect(p.kind).toBe('group');
+    expect(p.pieces).toHaveLength(3);
+    expect(p.pieces.find((x) => x.item === 'basic-vase')!.on).toBeGreaterThanOrEqual(0);
+  });
+
+  it('tries a preset in another plan as see-through pieces, then places it in one undo step', () => {
+    const p = actions.savePreset('Lounge', 'living')!;
+    actions.setPlan('sample-1bed');
+    const before = entries().length;
+    expect(actions.applyPreset(p.id, 'living')).toBe(true);
+    const g = getState().group!;
+    expect(g.fits).toHaveLength(4);
+    expect(groupEntries()).toHaveLength(3);
+    expect(entries()).toHaveLength(before);
+    expect(actions.commitGroup()).toBe(3);
+    expect(getState().group).toBeNull();
+    expect(entries()).toHaveLength(before + 3);
+    expect(getState().selection).toHaveLength(3);
+    actions.undo();
+    expect(entries()).toHaveLength(before);
+  });
+
+  it('drags and turns the group, judging it again each time', () => {
+    const p = actions.savePreset('Lounge', 'living')!;
+    actions.applyPreset(p.id, 'living');
+    const start = groupEntries().map((e) => [e.x, e.y]);
+    actions.moveGroup(1, -0.5);
+    expect(groupEntries().map((e) => [e.x, e.y])).toEqual(start.map(([x, y]) => [x + 1, y - 0.5]));
+    // dragged far off, everything sticks out of the room
+    actions.moveGroup(40, 0);
+    expect(getState().group!.report.problems).toBeGreaterThanOrEqual(3);
+    actions.cycleGroupFit(1);
+    const g = getState().group!;
+    expect([g.index, g.dx, g.dy]).toEqual([1, 0, 0]);
+    expect(g.report.problems).toBe(g.fits[1].problems);
+  });
+
+  it('can take away what is in the room when it is placed', () => {
+    const p = actions.savePreset('Lounge', 'living')!;
+    const old = living().map((e) => e.uid);
+    actions.applyPreset(p.id, 'living', true);
+    expect(getState().group!.replace.sort()).toEqual(old.sort());
+    // with the old pieces out of the way, the room's own layout fits as it was
+    expect(getState().group!.report.problems).toBe(0);
+    actions.commitGroup();
+    expect(entries()).toHaveLength(7);
+    expect(entries().some((e) => old.includes(e.uid))).toBe(false);
+    actions.undo();
+    expect(entries().filter((e) => old.includes(e.uid))).toHaveLength(3);
+  });
+
+  it('lets go of the group when the plan changes, a piece is picked up, or it is cancelled', () => {
+    const p = actions.savePreset('Lounge', 'living')!;
+    actions.applyPreset(p.id, 'living');
+    actions.setPlan('sample-1bed');
+    expect(getState().group).toBeNull();
+    actions.applyPreset(p.id, 'living');
+    actions.setPlacing({ uid: 'x', item: 'basic-vase', x: 1, y: 1, rot: 0 });
+    expect(getState().group).toBeNull();
+    actions.setPlacing(null);
+    actions.applyPreset(p.id, 'living');
+    actions.cancelGroup();
+    expect(getState().group).toBeNull();
+    expect(actions.applyPreset('nope', 'living')).toBe(false);
+  });
+
+  it('renames and deletes presets', () => {
+    const p = actions.savePreset('Lounge', 'living')!;
+    actions.renamePreset(p.id, 'Den');
+    expect(getState().presets[0].name).toBe('Den');
+    actions.deletePreset(p.id);
+    expect(getState().presets).toEqual([]);
+  });
+});
+
+describe('saved presets', () => {
+  it('keeps good presets and drops broken ones when loading', () => {
+    const good = { id: 'p', name: 'P', kind: 'room', w: 10, d: 8, createdAt: 1, pieces: [{ item: 'a', x: 0, y: 0, rot: 0 }, { item: 'b', x: 1, y: 0, rot: 0, on: 7, walls: 'x' }] };
+    const out = cleanPreset(good)!;
+    expect(out.pieces[1]).toEqual({ item: 'b', x: 1, y: 0, rot: 0 });
+    expect(cleanPreset({ ...good, w: 0 })).toBeNull();
+    expect(cleanPreset({ ...good, pieces: [{ item: 'a', x: 'no', y: 0, rot: 0 }] })).toBeNull();
+    expect(cleanPreset({ ...good, kind: 'weird' })!.kind).toBe('room');
   });
 });

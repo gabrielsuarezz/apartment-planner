@@ -8,6 +8,7 @@ import type { CatalogItem, Entry, Status } from '../model/types';
 import { fmt, inches } from '../model/units';
 import { actions, currentEntries, currentPlan, selectedEntries, selectedEntry, useApp } from '../store';
 import type { AppState } from '../store';
+import { TriedPresetCard } from './Presets';
 
 const host = (url: string): string => url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
 
@@ -79,6 +80,7 @@ export function Inspector() {
     }
     return [...counts].map(([name, n]) => (n > 1 ? `${name} × ${n}` : name)).join(', ');
   });
+  const trying = useApp((s) => !!s.group);
   const [sizing, setSizing] = useState(false);
   const itemId = entry?.item;
 
@@ -86,6 +88,7 @@ export function Inspector() {
     setSizing(false);
   }, [itemId]);
 
+  if (trying) return <TriedPresetCard />;
   if (!entry) return <section id="item-card" className="panel" aria-label="Selected furniture" hidden />;
 
   if (many > 1) {
@@ -103,6 +106,7 @@ export function Inspector() {
           <button type="button" className="primary" onClick={() => { actions.rotateSelected(90); sound.play('rotate'); }}>Rotate 90°</button>
           <button type="button" id="duplicate-btn" title="Ctrl+D" onClick={() => { actions.duplicateSelected(); sound.play('place'); }}>Duplicate</button>
           <button type="button" onClick={() => { actions.removeSelected(); sound.play('remove'); }}>Remove</button>
+          <button type="button" id="save-preset-btn" title="Save these pieces to set up again in any room of any plan" onClick={() => actions.openPresetSave(null)}>Save as preset</button>
         </div>
         <p className="ic-keys">
           Drag any of them to move all · <kbd>R</kbd> turns them together · <kbd>Shift</kbd>+click adds or takes out · <kbd>Esc</kbd> lets go

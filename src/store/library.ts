@@ -1,5 +1,6 @@
-/* Saves the library on this device: layouts, your own pieces, and your edits to any piece. */
+/* Saves the library on this device: layouts, your own pieces, your edits to any piece, and room presets. */
 import { get, set } from 'idb-keyval';
+import type { PresetPiece, RoomPreset } from '../model/rooms';
 import type { CatalogItem, ItemOverride, Layout } from '../model/types';
 
 const KEY = 'planner:library:v1';
@@ -9,9 +10,32 @@ export interface Library {
   seeded: Record<string, string[]>;
   ownItems: CatalogItem[];
   overrides: Record<string, ItemOverride>;
+  presets: RoomPreset[];
 }
 
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+function isPiece(v: unknown): v is PresetPiece {
+  const p = v as PresetPiece;
+  return !!p && typeof p.item === 'string' && finite(p.x) && finite(p.y) && finite(p.rot);
+}
+
+/** A saved preset with its malformed pieces dropped, or null when it is not a preset at all. */
+export function cleanPreset(v: unknown): RoomPreset | null {
+  const p = v as RoomPreset;
+  if (!p || typeof p.id !== 'string' || typeof p.name !== 'string' || !positive(p.w) || !positive(p.d) || !Array.isArray(p.pieces)) return null;
+  // dropping a piece would shift the indexes that tabletop pieces use to name their host
+  if (!p.pieces.every(isPiece)) return null;
+  const pieces = p.pieces.map((x) => {
+    const out: PresetPiece = { ...x };
+    if (out.on != null && !(Number.isInteger(out.on) && out.on >= 0 && out.on < p.pieces.length)) delete out.on;
+    if (out.walls != null && (typeof out.walls !== 'object' || !Object.values(out.walls).every(finite))) delete out.walls;
+    return out;
+  });
+  if (!pieces.length) return null;
+  return { ...p, kind: p.kind === 'group' ? 'group' : 'room', name: p.name.trim() || 'Preset', pieces, createdAt: finite(p.createdAt) ? p.createdAt : 0 };
+}
 
 function isLayout(v: unknown): v is Layout {
   const l = v as Layout;
@@ -46,7 +70,8 @@ export async function loadLibrary(): Promise<Library | null> {
       layouts,
       seeded: raw.seeded && typeof raw.seeded === 'object' ? raw.seeded : {},
       ownItems: Array.isArray(raw.ownItems) ? raw.ownItems.filter(isItem) : [],
-      overrides
+      overrides,
+      presets: Array.isArray(raw.presets) ? raw.presets.map(cleanPreset).filter((x): x is RoomPreset => !!x) : []
     };
   } catch {
     return null;
