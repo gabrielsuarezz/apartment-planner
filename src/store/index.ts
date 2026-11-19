@@ -5,7 +5,8 @@ import { useStore } from 'zustand';
 import { BUILTIN_ITEMS, BUILTIN_PLANS, STARTING_LAYOUTS } from '../data';
 import type { Catalog } from '../model/catalog';
 import { mergeCatalog, ownItemId, specFor, swapOptions } from '../model/catalog';
-import { carried, cloneEntries, elevated, newLayout, planSurfaces, ridersOf, rotated, seedEntries, swapped } from '../model/layout';
+import { rotateAbout } from '../model/geometry';
+import { carried, cloneEntries, elevated, footprint, newLayout, planSurfaces, ridersOf, rotated, seedEntries, swapped, wrapRot } from '../model/layout';
 import type { CatalogItem, Entry, ItemOverride, Layout, Light, Mode, Plan, Status, WallMode } from '../model/types';
 import { uid } from '../model/units';
 import { loadLibrary, saveLibrary } from './library';
@@ -37,7 +38,10 @@ export interface AppState {
   trayGroup: string;
   measureOn: boolean;
   measureText: string;
+  /** the piece whose card shows: the one picked last */
   selected: string | null;
+  /** every picked piece, the card's piece last; more than one when several are picked */
+  selection: string[];
   /** the see-through piece being placed from the catalog; not part of the layout yet */
   placing: Entry | null;
   placingSticky: boolean;
@@ -97,6 +101,7 @@ function initialState(): AppState {
     measureOn: false,
     measureText: '',
     selected: null,
+    selection: [],
     placing: null,
     placingSticky: false,
     overlap: false,
@@ -125,6 +130,15 @@ export const planLayouts = (s: AppState = getState()): Layout[] =>
   Object.values(s.layouts).filter((l) => l.planId === s.planId).sort((a, b) => a.name.localeCompare(b.name));
 export const selectedEntry = (s: AppState = getState()): Entry | null =>
   s.placing || currentEntries(s).find((e) => e.uid === s.selected) || null;
+/** Every picked piece that is in the layout, in the order they were picked. */
+export const selectedEntries = (s: AppState = getState()): Entry[] => {
+  const entries = currentEntries(s);
+  return s.selection.map((id) => entries.find((e) => e.uid === id)).filter((e): e is Entry => !!e);
+};
+
+/** The selection made of these pieces, with the last one showing its card. */
+const choose = (ids: string[]): Pick<AppState, 'selection' | 'selected'> => ({ selection: ids, selected: ids.length ? ids[ids.length - 1] : null });
+const NONE = choose([]);
 
 /* ---------- history ---------- */
 let coalesceKey = '';
@@ -139,6 +153,13 @@ function ridersFor(id: string): string[] {
   const entries = currentEntries(s);
   const host = entries.find((e) => e.uid === id);
   return host ? ridersOf(host, entries, s.items, planSurfaces(currentPlan(s))) : [];
+}
+
+/** These pieces and whatever rests on them: everything that moves when they move together. */
+export function withRiders(ids: string[]): string[] {
+  const out = ids.slice();
+  for (const id of ids) for (const r of ridersFor(id)) if (!out.includes(r)) out.push(r);
+  return out;
 }
 
 interface CommitOptions {
@@ -172,9 +193,9 @@ function restore(entries: Entry[], patch: Partial<AppState>): void {
   const s = getState();
   const layout = currentLayout(s);
   if (!layout) return;
-  const selected = entries.some((e) => e.uid === s.selected) ? s.selected : null;
+  const kept = s.selection.filter((id) => entries.some((e) => e.uid === id));
   coalesceKey = '';
-  set({ ...patch, selected, layouts: { ...s.layouts, [layout.id]: { ...layout, entries, updatedAt: Date.now() } } });
+  set({ ...patch, ...choose(kept), layouts: { ...s.layouts, [layout.id]: { ...layout, entries, updatedAt: Date.now() } } });
 }
 
 /* ---------- actions ---------- */
@@ -215,8 +236,33 @@ export const actions = {
     restore(next, { future: s.future.slice(0, -1), past: [...s.past, cloneEntries(currentEntries(s))] });
   },
 
+  /** Pick one piece, or none. */
   select(id: string | null): void {
-    if (getState().selected !== id) set({ selected: id });
+    const s = getState();
+    if (s.selected === id && s.selection.length === (id ? 1 : 0)) return;
+    set(choose(id ? [id] : []));
+  },
+  /** Add a piece to the picked ones, or take it out if it is already picked. */
+  toggleSelect(id: string): void {
+    const s = getState();
+    set(choose(s.selection.includes(id) ? s.selection.filter((x) => x !== id) : [...s.selection, id]));
+  },
+  /** Pick several pieces at once (added to those already picked when `add`); the last shows its card. */
+  selectMany(ids: string[], add = false): void {
+    const s = getState();
+    const known = new Set(currentEntries(s).map((e) => e.uid));
+    const list = (add ? [...s.selection, ...ids] : ids).filter((id, i, all) => known.has(id) && all.indexOf(id) === i);
+    set(choose(list));
+  },
+  selectAll(): void {
+    actions.selectMany(currentEntries().map((e) => e.uid));
+  },
+
+  /** One step of dragging several pieces: every piece listed moves by the same amount. */
+  moveBy(ids: string[], dx: number, dy: number): void {
+    if (!dx && !dy) return;
+    const moving = new Set(ids);
+    commit(currentEntries().map((e) => (moving.has(e.uid) ? { ...e, x: e.x + dx, y: e.y + dy } : e)), { history: false });
   },
 
   /**
@@ -235,20 +281,34 @@ export const actions = {
 
   addEntry(entry: Entry, announce = true): Entry {
     commit([...currentEntries(), entry]);
-    set({ selected: entry.uid });
+    set(choose([entry.uid]));
     if (announce) actions.toast(`Added ${specFor(entry, getState().items).name}`);
     return entry;
   },
 
+  /** Turn the picked piece in place, or several picked pieces together about their middle. */
   rotateSelected(step: number): void {
     const s = getState();
     if (s.placing) {
       set({ placing: { ...s.placing, rot: rotated(s.placing.rot, step) } });
       return;
     }
-    const e = currentEntries(s).find((x) => x.uid === s.selected);
-    if (!e) return;
-    commit(carried(currentEntries(s), e.uid, { x: e.x, y: e.y, rot: rotated(e.rot, step) }, ridersFor(e.uid)));
+    const picked = selectedEntries(s);
+    if (picked.length === 1) {
+      const e = picked[0];
+      commit(carried(currentEntries(s), e.uid, { x: e.x, y: e.y, rot: rotated(e.rot, step) }, ridersFor(e.uid)));
+      return;
+    }
+    if (!picked.length) return;
+    const boxes = picked.map((e) => footprint(e, s.items));
+    const cx = (Math.min(...boxes.map((b) => b.x0)) + Math.max(...boxes.map((b) => b.x1))) / 2;
+    const cy = (Math.min(...boxes.map((b) => b.y0)) + Math.max(...boxes.map((b) => b.y1))) / 2;
+    const moving = new Set(withRiders(s.selection));
+    commit(currentEntries(s).map((e) => {
+      if (!moving.has(e.uid)) return e;
+      const [x, y] = rotateAbout(e.x, e.y, cx, cy, step);
+      return { ...e, x, y, rot: wrapRot(e.rot + step) };
+    }));
   },
 
   nudgeSelected(dx: number, dy: number): void {
@@ -257,37 +317,49 @@ export const actions = {
       set({ placing: { ...s.placing, x: s.placing.x + dx, y: s.placing.y + dy } });
       return;
     }
-    const e = currentEntries(s).find((x) => x.uid === s.selected);
-    if (!e) return;
-    commit(carried(currentEntries(s), e.uid, { x: e.x + dx, y: e.y + dy }, ridersFor(e.uid)), { coalesce: 'nudge:' + e.uid });
+    if (!selectedEntries(s).length) return;
+    const moving = new Set(withRiders(s.selection));
+    commit(currentEntries(s).map((e) => (moving.has(e.uid) ? { ...e, x: e.x + dx, y: e.y + dy } : e)), { coalesce: 'nudge:' + s.selection.join(',') });
   },
 
   removeSelected(): void {
     const s = getState();
     if (s.placing) {
-      set({ placing: null, placingSticky: false, selected: null });
+      set({ placing: null, placingSticky: false, ...NONE });
       return;
     }
-    const e = currentEntries(s).find((x) => x.uid === s.selected);
-    if (!e) return;
-    commit(currentEntries(s).filter((x) => x.uid !== e.uid));
-    set({ selected: null });
-    actions.toast(`Removed ${specFor(e, s.items).name}`);
+    const picked = selectedEntries(s);
+    if (!picked.length) return;
+    const gone = new Set(picked.map((e) => e.uid));
+    commit(currentEntries(s).filter((x) => !gone.has(x.uid)));
+    set(NONE);
+    actions.toast(picked.length === 1 ? `Removed ${specFor(picked[0], s.items).name}` : `Removed ${picked.length} pieces`);
   },
 
-  /** A copy of the selected piece, a foot away, or exactly on top when `inPlace` (to be dragged off). */
+  /**
+   * Copies of the picked pieces, a foot away, or exactly on top when `inPlace` (to be dragged
+   * off). The copies become the picked pieces. Returns the copy of the piece whose card shows.
+   */
   duplicateSelected(inPlace = false): Entry | null {
     const s = getState();
-    const e = currentEntries(s).find((x) => x.uid === s.selected);
-    if (!e) return null;
-    const copy: Entry = { ...e, uid: uid(), x: e.x + (inPlace ? 0 : 1), y: e.y + (inPlace ? 0 : 1) };
-    delete copy.id;
-    return actions.addEntry(copy, !inPlace);
+    const picked = selectedEntries(s);
+    if (!picked.length) return null;
+    const off = inPlace ? 0 : 1;
+    const copies = picked.map((e) => {
+      const c: Entry = { ...e, uid: uid(), x: e.x + off, y: e.y + off };
+      delete c.id;
+      return c;
+    });
+    commit([...currentEntries(s), ...copies]);
+    set(choose(copies.map((c) => c.uid)));
+    if (!inPlace) actions.toast(copies.length === 1 ? `Added ${specFor(copies[0], s.items).name}` : `Copied ${copies.length} pieces`);
+    return copies[copies.length - 1];
   },
 
   /** Pick up another one of the selected piece, same color and size, to put down with the mouse. */
   placeAnother(): void {
     const s = getState();
+    if (s.selection.length > 1) return;
     const e = currentEntries(s).find((x) => x.uid === s.selected);
     if (!e) return;
     const copy: Entry = { ...e, uid: uid() };
@@ -325,7 +397,7 @@ export const actions = {
   cycleSwap(dir: 1 | -1): boolean {
     const s = getState();
     const e = selectedEntry(s);
-    if (!e) return false;
+    if (!e || s.selection.length > 1) return false;
     const options = swapOptions(specFor(e, s.items), s.items);
     const i = options.findIndex((x) => x.id === e.item);
     if (i < 0 || options.length < 2) return false;
@@ -379,7 +451,7 @@ export const actions = {
   resetLayout(): void {
     const s = getState();
     commit(seedEntries(STARTING_LAYOUTS[s.planId] || []));
-    set({ selected: null, placing: null, placingSticky: false });
+    set({ ...NONE, placing: null, placingSticky: false });
     actions.toast('Furniture reset to the starting layout');
   },
 
@@ -412,7 +484,7 @@ export const actions = {
       ownItems, overrides, layouts,
       items: mergeCatalog(BUILTIN_ITEMS, ownItems, overrides),
       past: [], future: [],
-      selected: null,
+      ...NONE,
       placing: s.placing && s.placing.item === id ? null : s.placing
     });
     actions.toast(`Deleted ${item.name}`);
@@ -448,7 +520,7 @@ export const actions = {
 
   /* ----- placing a new piece ----- */
   setPlacing(entry: Entry | null, sticky = false): void {
-    set({ placing: entry, placingSticky: !!entry && sticky, selected: entry ? null : getState().selected });
+    set({ placing: entry, placingSticky: !!entry && sticky, ...(entry ? NONE : {}) });
   },
   movePlacing(x: number, y: number, rot?: number): void {
     const p = getState().placing;
@@ -460,7 +532,7 @@ export const actions = {
     if (!p) return null;
     set({ placing: null, placingSticky: false });
     commit([...currentEntries(), p]);
-    set({ selected: p.uid });
+    set(choose([p.uid]));
     return p;
   },
   cancelPlacing(): void {
@@ -472,7 +544,7 @@ export const actions = {
     const s = getState();
     if (!s.layouts[id] || id === s.layoutId) return;
     gesture = null;
-    set({ layoutId: id, selected: null, placing: null, placingSticky: false, past: [], future: [] });
+    set({ layoutId: id, ...NONE, placing: null, placingSticky: false, past: [], future: [] });
     prefs.set('layout:' + s.planId, id);
   },
   createLayout(name: string, from: 'starting' | 'copy' | 'empty'): void {
@@ -508,14 +580,14 @@ export const actions = {
     const s = getState();
     if (!s.plans[id] || id === s.planId) return;
     gesture = null;
-    set({ planId: id, selected: null, placing: null, placingSticky: false, past: [], future: [], measureOn: false, overlap: false });
+    set({ planId: id, ...NONE, placing: null, placingSticky: false, past: [], future: [], measureOn: false, overlap: false });
     prefs.set('plan', id);
     ensureLayout();
   },
 
   /* ----- view ----- */
   setMode(mode: Mode): void {
-    set({ mode, ...(mode === 'walk' ? { measureOn: false, placing: null, placingSticky: false, selected: null } : {}) });
+    set({ mode, ...(mode === 'walk' ? { measureOn: false, placing: null, placingSticky: false, ...NONE } : {}) });
     prefs.set('mode', mode);
   },
   setLight(light: Light): void {

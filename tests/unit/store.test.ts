@@ -13,7 +13,7 @@ beforeAll(async () => {
 beforeEach(() => {
   if (getState().planId !== 'portofino-b1') actions.setPlan('portofino-b1');
   actions.resetLayout();
-  store.setState({ past: [], future: [], selected: null, placing: null });
+  store.setState({ past: [], future: [], selected: null, selection: [], placing: null });
 });
 
 describe('start-up', () => {
@@ -22,6 +22,113 @@ describe('start-up', () => {
     expect(currentLayout()?.name).toBe('Main');
     expect(entries()).toHaveLength(7);
     expect(new Set(entries().map((e) => e.uid)).size).toBe(7);
+  });
+});
+
+describe('several pieces at once', () => {
+  const pick = (...uids: string[]) => uids.forEach((u) => actions.toggleSelect(u));
+  const at = (uid: string) => {
+    const e = byUid(uid);
+    return { x: e.x, y: e.y, rot: e.rot };
+  };
+  beforeEach(() => {
+    actions.addEntry({ uid: 't1', item: 'basic-coffee-rect', x: 20, y: 10, rot: 0 }, false);
+    actions.addEntry({ uid: 'v1', item: 'basic-vase-flowers', x: 20.5, y: 10, rot: 0 }, false);
+    actions.addEntry({ uid: 'c1', item: 'basic-armchair', x: 17, y: 10, rot: 90 }, false);
+    actions.addEntry({ uid: 'c2', item: 'basic-armchair', x: 23, y: 10, rot: -90 }, false);
+    actions.select(null);
+    store.setState({ past: [] });
+  });
+
+  it('adds and takes out pieces with toggling, the last added showing its card', () => {
+    pick('c1', 'c2');
+    expect(getState()).toMatchObject({ selection: ['c1', 'c2'], selected: 'c2' });
+    actions.toggleSelect('c2');
+    expect(getState()).toMatchObject({ selection: ['c1'], selected: 'c1' });
+    actions.toggleSelect('c1');
+    expect(getState()).toMatchObject({ selection: [], selected: null });
+  });
+  it('picks a list at once, adding to what is picked and skipping unknown or repeated pieces', () => {
+    actions.selectMany(['c1', 'nope', 'c1']);
+    expect(getState().selection).toEqual(['c1']);
+    actions.selectMany(['t1', 'c1'], true);
+    expect(getState().selection).toEqual(['c1', 't1']);
+    actions.selectAll();
+    expect(getState().selection).toHaveLength(entries().length);
+    actions.select('c2');
+    expect(getState().selection).toEqual(['c2']);
+  });
+  it('moves several pieces by the same amount, in one step for a whole drag', () => {
+    actions.beginGesture('t1');
+    actions.moveBy(['t1', 'v1', 'c1'], 1, 0);
+    actions.moveBy(['t1', 'v1', 'c1'], 0.5, 2);
+    actions.endGesture();
+    expect(at('t1')).toMatchObject({ x: 21.5, y: 12 });
+    expect(at('v1')).toMatchObject({ x: 22, y: 12 });
+    expect(at('c1')).toMatchObject({ x: 18.5, y: 12 });
+    expect(at('c2')).toMatchObject({ x: 23, y: 10 });
+    expect(getState().past).toHaveLength(1);
+  });
+  it('turns several pieces together about the middle of their footprints, with what rests on them', () => {
+    pick('c1', 't1', 'c2');
+    actions.rotateSelected(90);
+    // the arrangement runs east to west around (20, 10); a quarter turn stands it north to south
+    expect(at('t1').x).toBeCloseTo(20, 6);
+    expect(at('t1').y).toBeCloseTo(10, 6);
+    expect(at('t1').rot).toBe(90);
+    expect(at('c1').x).toBeCloseTo(20, 6);
+    expect(at('c2').x).toBeCloseTo(20, 6);
+    expect(Math.abs(at('c1').y - 10)).toBeCloseTo(3, 6);
+    expect(at('c1').y).toBeCloseTo(20 - at('c2').y, 6);
+    expect(Math.abs(at('c1').rot)).toBe(180);
+    expect(at('c2').rot).toBe(0);
+    // the vase stays on the table, half a foot from its middle
+    expect(Math.hypot(at('v1').x - 20, at('v1').y - 10)).toBeCloseTo(0.5, 6);
+    actions.undo();
+    expect(at('c1')).toMatchObject({ x: 17, y: 10, rot: 90 });
+  });
+  it('nudges every picked piece and what rests on them', () => {
+    pick('t1', 'c1');
+    actions.nudgeSelected(0, 1);
+    expect(at('t1').y).toBe(11);
+    expect(at('v1').y).toBe(11);
+    expect(at('c1').y).toBe(11);
+    expect(at('c2').y).toBe(10);
+  });
+  it('removes every picked piece in one step and lets go', () => {
+    pick('c1', 'c2');
+    actions.removeSelected();
+    expect(entries().some((e) => e.uid === 'c1' || e.uid === 'c2')).toBe(false);
+    expect(getState()).toMatchObject({ selection: [], selected: null });
+    actions.undo();
+    expect(entries().filter((e) => e.uid === 'c1' || e.uid === 'c2')).toHaveLength(2);
+  });
+  it('copies every picked piece, picks the copies, and returns the copy of the last one', () => {
+    pick('c1', 't1');
+    const n = entries().length;
+    const last = actions.duplicateSelected()!;
+    expect(entries()).toHaveLength(n + 2);
+    const copies = getState().selection.map(byUid);
+    expect(copies.map((e) => e.item)).toEqual(['basic-armchair', 'basic-coffee-rect']);
+    expect(copies[0]).toMatchObject({ x: 18, y: 11, rot: 90 });
+    expect(last.uid).toBe(getState().selected);
+    expect(last).toMatchObject({ item: 'basic-coffee-rect', x: 21, y: 11 });
+  });
+  it('lets undo keep only the picked pieces that still exist', () => {
+    pick('c1');
+    actions.duplicateSelected();
+    pick('c2');
+    expect(getState().selection).toHaveLength(2);
+    actions.undo();
+    expect(getState().selection).toEqual(['c2']);
+    expect(getState().selected).toBe('c2');
+  });
+  it('swaps and places another only when a single piece is picked', () => {
+    pick('c1', 'c2');
+    expect(actions.cycleSwap(1)).toBe(false);
+    actions.placeAnother();
+    expect(getState().placing).toBeNull();
+    expect(at('c1')).toMatchObject({ x: 17, y: 10 });
   });
 });
 
@@ -283,7 +390,7 @@ describe('things resting on a table', () => {
     actions.addEntry({ uid: 't1', item: 'basic-coffee-rect', x: 20, y: 10, rot: 0 }, false);
     actions.addEntry({ uid: 'v1', item: 'basic-vase-flowers', x: 20.5, y: 10, rot: 0 }, false);
     actions.addEntry({ uid: 'v2', item: 'basic-vase-flowers', x: 24, y: 10, rot: 0 }, false);
-    store.setState({ past: [], selected: null });
+    store.setState({ past: [], selected: null, selection: [] });
   });
   const height = (uid: string) => {
     const s = getState();

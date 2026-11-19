@@ -6,7 +6,7 @@ import { displayName, isMounted, placementOf, sizeLabel, sizeTrust, specFor, swa
 import { planSurfaces, supportOf, surfaces } from '../model/layout';
 import type { CatalogItem, Entry, Status } from '../model/types';
 import { fmt, inches } from '../model/units';
-import { actions, currentEntries, currentPlan, selectedEntry, useApp } from '../store';
+import { actions, currentEntries, currentPlan, selectedEntries, selectedEntry, useApp } from '../store';
 import type { AppState } from '../store';
 
 const host = (url: string): string => url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
@@ -68,6 +68,17 @@ export function Inspector() {
     const e = selectedEntry(s);
     return e && placementOf(specFor(e, s.items)) === 'surface' ? restingOn(e, s) : '';
   });
+  // several picked pieces: how many, and what they are ("Dining chair × 4, Dining table")
+  const many = useApp((s) => (s.placing ? 0 : s.selection.length));
+  const manyNames = useApp((s) => {
+    if (s.placing || s.selection.length < 2) return '';
+    const counts = new Map<string, number>();
+    for (const e of selectedEntries(s)) {
+      const name = specFor(e, s.items).name;
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    return [...counts].map(([name, n]) => (n > 1 ? `${name} × ${n}` : name)).join(', ');
+  });
   const [sizing, setSizing] = useState(false);
   const itemId = entry?.item;
 
@@ -76,6 +87,29 @@ export function Inspector() {
   }, [itemId]);
 
   if (!entry) return <section id="item-card" className="panel" aria-label="Selected furniture" hidden />;
+
+  if (many > 1) {
+    return (
+      <section id="item-card" className="panel" aria-label="Picked furniture">
+        <div className="ic-head">
+          <div>
+            <div className="ic-brand">Picked together</div>
+            <h2 className="ic-name">{many} pieces</h2>
+          </div>
+          <button type="button" className="ic-close" aria-label="Let go of all" onClick={() => actions.select(null)}>×</button>
+        </div>
+        <p className="ic-ft ic-group-names">{manyNames}</p>
+        <div className="ic-actions">
+          <button type="button" className="primary" onClick={() => { actions.rotateSelected(90); sound.play('rotate'); }}>Rotate 90°</button>
+          <button type="button" id="duplicate-btn" title="Ctrl+D" onClick={() => { actions.duplicateSelected(); sound.play('place'); }}>Duplicate</button>
+          <button type="button" onClick={() => { actions.removeSelected(); sound.play('remove'); }}>Remove</button>
+        </div>
+        <p className="ic-keys">
+          Drag any of them to move all · <kbd>R</kbd> turns them together · <kbd>Shift</kbd>+click adds or takes out · <kbd>Esc</kbd> lets go
+        </p>
+      </section>
+    );
+  }
 
   const s = specFor(entry, items);
   const item = items[entry.item];

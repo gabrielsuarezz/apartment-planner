@@ -442,6 +442,7 @@ body[data-mode="walk"] .rooms { display: none; }
 .ic-size button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .ic-size button:not(.link-btn):not([aria-pressed="true"]):hover { background: var(--accent-soft); }
 .ic-size .link-btn { margin-left: 6px; }
+.ic-group-names { margin: 0; line-height: 1.45; }
 .ic-swap { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .ic-swap button { flex: none; width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--line); font-size: 16px; line-height: 1; font-weight: 600; }
 .ic-swap button:hover { background: var(--accent-soft); }
@@ -456,6 +457,7 @@ kbd { font-family: var(--font-mono); font-size: 11px; padding: 0 4px; border: 1p
 body[data-mode="walk"] #item-card { display: none; }
 
 #clear-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.pick-box { position: absolute; border: 1.5px solid var(--accent); background: var(--accent-soft); border-radius: 3px; pointer-events: none; }
 .clear-label {
   position: absolute;
   left: 0;

@@ -211,6 +211,70 @@ test('a coarser grid makes a dragged piece land on whole feet', async ({ page })
   expect(problems).toEqual([]);
 });
 
+test('Shift+click picks several pieces; dragging one moves them all and R turns them together', async ({ page }) => {
+  const problems = await open(page, 'fresh=1&view=plan&tray=0');
+  const all = await entries(page);
+  const sofa = all.find((e) => e.item === 'offerup-curved-boucle-sofa')!;
+  const table = all.find((e) => e.item === 'ikea-stockholm-oval-walnut')!;
+  const sofaAt = await screenPoint(page, sofa.x, sofa.y, 1.2), tableAt = await screenPoint(page, table.x, table.y + 1.5, 1.3);
+  await page.mouse.click(sofaAt.x, sofaAt.y);
+  await page.keyboard.down('Shift');
+  await page.mouse.click(tableAt.x, tableAt.y);
+  await page.keyboard.up('Shift');
+  expect(await state(page, 'selection')).toEqual([sofa.uid, table.uid]);
+  await expect(page.locator('#item-card .ic-name')).toHaveText('2 pieces');
+
+  await dragBetween(page, tableAt, await screenPoint(page, table.x + 1, table.y + 3, 1.3));
+  const s2 = await entry(page, sofa.uid), t2 = await entry(page, table.uid);
+  expect(t2.y - table.y).toBeGreaterThan(1);
+  expect(s2.x - sofa.x).toBeCloseTo(t2.x - table.x, 6);
+  expect(s2.y - sofa.y).toBeCloseTo(t2.y - table.y, 6);
+  expect(await state(page, 'selection')).toEqual([sofa.uid, table.uid]);
+
+  await page.keyboard.press('r');
+  const s3 = await entry(page, sofa.uid), t3 = await entry(page, table.uid);
+  expect(s3.rot).not.toBe(s2.rot);
+  // turning together keeps the distance between them
+  expect(Math.hypot(s3.x - t3.x, s3.y - t3.y)).toBeCloseTo(Math.hypot(s2.x - t2.x, s2.y - t2.y), 6);
+
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  expect(await entry(page, sofa.uid)).toMatchObject({ x: sofa.x, y: sofa.y, rot: sofa.rot });
+  expect(await entry(page, table.uid)).toMatchObject({ x: table.x, y: table.y, rot: table.rot });
+
+  // a click on one of them, without dragging, picks just that one
+  await page.mouse.click(sofaAt.x, sofaAt.y);
+  expect(await state(page, 'selection')).toEqual([sofa.uid]);
+  expect(problems).toEqual([]);
+});
+
+test('Shift-drag on the floor boxes pieces in; Ctrl+A picks all and Delete removes them in one step', async ({ page }) => {
+  const problems = await open(page, 'fresh=1&view=plan&tray=0');
+  const all = await entries(page);
+  const sofa = all.find((e) => e.item === 'offerup-curved-boucle-sofa')!;
+  const table = all.find((e) => e.item === 'ikea-stockholm-oval-walnut')!;
+  // from an empty corner of the living room, across the sofa and the coffee table
+  const from = await screenPoint(page, 15.6, 9.0), to = await screenPoint(page, 23.5, 20.5);
+  await page.keyboard.down('Shift');
+  await dragBetween(page, from, to);
+  await page.keyboard.up('Shift');
+  const picked = await state<string[]>(page, 'selection');
+  expect(picked).toContain(sofa.uid);
+  expect(picked).toContain(table.uid);
+  expect(picked).toHaveLength(2);
+  await expect(page.locator('.pick-box')).toHaveCount(0);
+
+  await page.keyboard.press('Control+a');
+  expect(await state<string[]>(page, 'selection')).toHaveLength(all.length);
+  await page.keyboard.press('Delete');
+  expect(await entries(page)).toHaveLength(0);
+  await page.keyboard.press('Control+z');
+  expect(await entries(page)).toHaveLength(all.length);
+  await page.keyboard.press('Escape');
+  expect(await state<string[]>(page, 'selection')).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
 test('the sound switch remembers its setting', async ({ page }) => {
   await open(page, 'view=overview&tray=0');
   await expect(page.locator('#sound-btn')).toHaveAttribute('aria-pressed', 'true');

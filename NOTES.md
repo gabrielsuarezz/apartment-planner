@@ -80,6 +80,9 @@ inches and never depends on a plan, so every piece works in any home.
   the camera and the rooms), Down. Upper cabinets and other things hung high on a wall hide
   with it, and in the floor plan.
 - Walking: click to look around with the mouse, Esc to let go. Touch keeps the stick.
+- Pick several pieces with Shift+click, Shift-drag a box over the floor, or Ctrl+A. Drag
+  any of them to move all, R turns them together, Ctrl+D copies them, Delete removes them.
+  A click on one of them picks just that one; Esc lets go.
 - Sound on or off from the toolbar.
 
 ## Adding a furniture piece
@@ -142,8 +145,8 @@ Done:
 
 Next:
 - Deploy to Vercel (needs `npx vercel login` once).
-- Stage 4: room presets that carry between plans, selecting and moving several pieces at
-  once, shopping list with a total, lamps that light at night, photo mode.
+- Stage 4 (in progress): selecting several pieces is done. Still to do: room presets that
+  carry between plans, shopping list with a total, lamps that light at night, photo mode.
 - Stage 5: calibrate a plan from a measured length, move walls, door-swing and walkway checks.
 - Stage 6: shared saving between devices (Vercel functions, Redis for documents, Blob for
   photos, a household passcode).

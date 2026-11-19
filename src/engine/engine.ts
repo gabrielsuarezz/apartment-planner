@@ -429,6 +429,8 @@ export function createEngine(els: EngineEls) {
   });
 
   let furnDrag = false;
+  // Shift-drag on empty floor draws a box that picks the pieces inside it
+  let boxing = false;
   on(stage, 'pointerdown', (e: PointerEvent) => {
     if (mode === 'walk' || measure.on || e.button !== 0) return;
     if (placement.pointerDown(e)) {
@@ -437,6 +439,12 @@ export function createEngine(els: EngineEls) {
       planCtl.enabled = false;
       canvas.setPointerCapture(e.pointerId);
       canvas.style.cursor = 'grabbing';
+    } else if (e.shiftKey && !getState().placing) {
+      boxing = true;
+      orbit.enabled = false;
+      planCtl.enabled = false;
+      canvas.setPointerCapture(e.pointerId);
+      placement.boxStart(e);
     }
   }, { capture: true });
   function endFurnDrag(): void {
@@ -445,6 +453,13 @@ export function createEngine(els: EngineEls) {
     orbit.enabled = mode === 'overview';
     planCtl.enabled = mode === 'plan';
     canvas.style.cursor = '';
+  }
+  function endBox(pick: boolean): void {
+    if (pick) placement.boxEnd();
+    else placement.boxCancel();
+    boxing = false;
+    orbit.enabled = mode === 'overview';
+    planCtl.enabled = mode === 'plan';
   }
 
   /* Walking with a mouse: a click hands the mouse to the view for looking around, until Esc.
@@ -478,6 +493,7 @@ export function createEngine(els: EngineEls) {
   });
   on(canvas, 'pointermove', (e: PointerEvent) => {
     if (furnDrag) { placement.pointerMove(e); return; }
+    if (boxing) { placement.boxMove(e); return; }
     if (mode === 'walk') {
       if (looking()) {
         player.yaw -= e.movementX * LOOK;
@@ -502,6 +518,7 @@ export function createEngine(els: EngineEls) {
   });
   on(canvas, 'pointerup', (e: PointerEvent) => {
     if (furnDrag) { endFurnDrag(); down = null; return; }
+    if (boxing) { endBox(true); down = null; return; }
     if (!down) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     const quick = performance.now() - down.t < 450;
@@ -517,7 +534,11 @@ export function createEngine(els: EngineEls) {
     if (hit && hit.object.userData.door) toggleDoor(hit.object.userData.door as Door);
     else placement.deselect();
   });
-  on(canvas, 'pointercancel', () => { if (furnDrag) endFurnDrag(); down = null; });
+  on(canvas, 'pointercancel', () => {
+    if (furnDrag) endFurnDrag();
+    if (boxing) endBox(false);
+    down = null;
+  });
   on(canvas, 'contextmenu', (e: Event) => e.preventDefault());
   on(window, 'contextmenu', (e: Event) => {
     if (getState().placing) { e.preventDefault(); actions.cancelPlacing(); }
