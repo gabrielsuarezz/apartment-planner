@@ -214,6 +214,10 @@ import { openingSpan, nightLightRooms } from '../model/plan';
         ao.configuration.distanceFalloff = 1.0;
         ao.configuration.gammaCorrection = false;
         ao.setQualityMode('Medium');
+        // Left on, the effect finds the window glass and then, every frame, walks the scene
+        // four times and draws it twice more just for see-through things. Glass writes no depth,
+        // so the shading behind it is already right without that.
+        ao.configuration.transparencyAware = false;
         bloom = new BloomEffect({ intensity: 0.3, luminanceThreshold: 0.92, luminanceSmoothing: 0.12, mipmapBlur: true, radius: 0.55 });
         // The neutral curve keeps material colors true, which matters when judging furniture.
         tone = new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL });

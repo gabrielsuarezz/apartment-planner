@@ -3,6 +3,7 @@
 import * as T from 'three';
 import { closestOnSegment, insidePolygon } from '../model/geometry';
 import { openingSpan, resolveSite } from '../model/plan';
+import { mergeStatic } from './merge';
 
   const FACING = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
   const OPEN_ANGLE = (82 * Math.PI) / 180;
@@ -566,6 +567,18 @@ import { openingSpan, resolveSite } from '../model/plan';
       colliders.push({ kind: 'seg', ax: rl.a[0], ay: rl.a[1], bx: rl.b[0], by: rl.b[1], r: 0.1 });
     });
 
+    // Fold the boxes that never move into one mesh per material, group by group, so each wall
+    // can still be shown full height or cut low on its own. Doors move and stay separate.
+    const moving = new Set();
+    doors.forEach((d) => {
+      (d.pivots || []).forEach((p) => moving.add(p.pivot));
+      (d.panels || []).forEach((p) => moving.add(p.mp));
+    });
+    const keep = (o) => moving.has(o);
+    walls.forEach((w) => { mergeStatic(w.full, keep); mergeStatic(w.cut, keep); mergeStatic(w.hung, keep); });
+    mergeStatic(fx, keep);
+    mergeStatic(ceiling, keep);
+
     return {
       root, ceiling, doors, clickables, colliders, lights, walls, fixtures: fx,
       // Shows each wall at full height or cut low, as `up(wall)` decides. True if anything changed.
@@ -784,5 +797,6 @@ import { openingSpan, resolveSite } from '../model/plan';
       g.add(parapet);
     }
     site.buildings.forEach((a) => building(...a));
+    mergeStatic(g);
     return g;
   }

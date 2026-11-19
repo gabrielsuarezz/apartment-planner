@@ -53,13 +53,39 @@ export function createEngine(els: EngineEls) {
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ---------- renderer and scene ---------- */
-  const renderer = new T.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  // On a laptop with two graphics chips, Chrome hands WebGL the low-power one unless asked.
+  const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  // Which chip is drawing. After a graphics driver crash, or with hardware acceleration turned
+  // off, Chrome draws on the processor instead (SwiftShader), which is many times slower; the
+  // effects then stay off and the app says how to get the graphics card back.
+  const gpu = (() => {
+    let name = '';
+    try {
+      const gl = renderer.getContext();
+      const info = gl.getExtension('WEBGL_debug_renderer_info');
+      name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+    } catch {
+      // unknown is treated as hardware
+    }
+    // ?gpu=software or ?gpu=hardware decides it instead. Test runs (?fresh=1) draw on the processor
+    // in headless Chrome but should look like the real thing, so they count as hardware.
+    const forced = urlOption('gpu');
+    const software = forced ? forced === 'software' : !urlOption('fresh') && /swiftshader|software|llvmpipe|basic render/i.test(name);
+    return { name, software };
+  })();
+  const effectsOn = (hq: boolean): boolean => hq && !gpu.software;
+  renderer.setPixelRatio(gpu.software ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  renderer.shadowMap.type = T.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   let shadowDirty = true;
-  const invalidate = () => { shadowDirty = true; };
+  // Frames are drawn only while something changes: the camera moves, a piece or door animates,
+  // the store changes, or for a moment after any input. A still view costs nothing, which keeps
+  // the graphics card free for the browser's other tabs instead of redrawing the same picture
+  // at the screen's full refresh rate.
+  let wakeUntil = 0;
+  const wake = (ms = 1000): void => { wakeUntil = Math.max(wakeUntil, performance.now() + ms); };
+  const invalidate = () => { shadowDirty = true; wake(); };
   renderer.outputColorSpace = T.SRGBColorSpace;
   renderer.toneMapping = T.NeutralToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -440,7 +466,7 @@ export function createEngine(els: EngineEls) {
   const visuals = initVisuals({
     renderer, scene, plan, B, sun, hemi, fill, pointLights, M, invalidate,
     light: getState().light,
-    hq: getState().hq,
+    hq: effectsOn(getState().hq),
     cameras: { persp, walkCam, ortho },
     getApt: () => (built ? apt : null),
     getMode: () => mode
@@ -888,7 +914,7 @@ export function createEngine(els: EngineEls) {
       if (s.mode !== prev.mode) applyMode(s.mode);
     }
     if (s.light !== prev.light) visuals.applyPreset(s.light);
-    if (s.hq !== prev.hq) visuals.setQuality(s.hq);
+    if (s.hq !== prev.hq) visuals.setQuality(effectsOn(s.hq));
     if (s.sound !== prev.sound) sound.setMuted(!s.sound);
     if (s.measureOn !== prev.measureOn) setMeasure(s.measureOn);
     if (s.layouts !== prev.layouts || s.layoutId !== prev.layoutId || s.items !== prev.items || s.planId !== prev.planId) lampSources = null;
@@ -903,7 +929,7 @@ export function createEngine(els: EngineEls) {
   function updateLamps(): void {
     const s = getState();
     const night = s.light === 'night';
-    if (lampPool.setLive(night ? (s.hq ? 6 : 3) : 0)) lampKey = '';
+    if (lampPool.setLive(night ? (effectsOn(s.hq) ? 6 : 3) : 0)) lampKey = '';
     if (!night) return;
     if (!lampSources) {
       lampSources = placement.lampLights();
@@ -921,16 +947,38 @@ export function createEngine(els: EngineEls) {
   visuals.init(stage.clientWidth || 1, stage.clientHeight || 1, renderer.getPixelRatio());
   mountPlan();
   applyMode(mode);
-  on(window, 'resize', () => { resize(); sizeMini(); });
-  const sizeWatch = new ResizeObserver(() => { resize(); sizeMini(); });
+  on(window, 'resize', () => { resize(); sizeMini(); wake(); });
+  const sizeWatch = new ResizeObserver(() => { resize(); sizeMini(); wake(); });
   sizeWatch.observe(stage);
 
   let last = performance.now(), saveAt = 0, raf = 0;
 
+  // What wakes the drawing: any input on the page, any change in the store, and a resize.
+  ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'touchmove'].forEach((type) =>
+    on(window, type, () => wake(), { capture: true, passive: true }));
+  const wakeOnChange = store.subscribe(() => wake());
+  // The camera is compared with the last drawn frame, so orbit easing, walking and camera moves
+  // keep drawing until they settle.
+  const seenView = new T.Matrix4(), seenProj = new T.Matrix4();
+  let seenCam: T.Camera | null = null, drawnAt = 0, drewLast = false;
+  function needsDraw(now: number): boolean {
+    const cam = activeCam();
+    cam.updateMatrixWorld();
+    const moved = cam !== seenCam || !cam.matrixWorld.equals(seenView) || !cam.projectionMatrix.equals(seenProj);
+    seenCam = cam;
+    seenView.copy(cam.matrixWorld);
+    seenProj.copy(cam.projectionMatrix);
+    // Standing still while walking, the light shafts drift, which 30 frames a second carries. A
+    // slow heartbeat catches anything that changes without saying so (a texture finishing loading).
+    return moved || now < wakeUntil || now - drawnAt > (mode === 'walk' ? 33 : 1000);
+  }
+
   // Drops render resolution a step when frames run slow, and restores it when there's headroom.
-  const maxRatio = Math.min(window.devicePixelRatio || 1, 2);
+  // Only back-to-back drawn frames count, since a pause in drawing is not a slow frame.
+  const maxRatio = gpu.software ? 1 : Math.min(window.devicePixelRatio || 1, 2);
   let ratio = maxRatio, perfT0 = performance.now(), perfFrames = 0, perfSum = 0;
   function adaptResolution(now: number, dt: number): void {
+    if (!drewLast) { perfT0 = now; perfFrames = 0; perfSum = 0; return; }
     perfFrames++; perfSum += dt;
     if (now - perfT0 < 1500) return;
     const avg = perfSum / perfFrames;
@@ -967,8 +1015,13 @@ export function createEngine(els: EngineEls) {
       if (now > saveAt) { prefs.set('player:' + plan.id, { x: player.x, y: player.y, yaw: player.yaw }); saveAt = now + 1500; }
     } else if (mode === 'plan') planCtl.update();
     else orbit.update();
-    if (measure.on || mode !== 'walk') updateLabels();
     placement.update(activeCam(), stage.clientWidth, stage.clientHeight, dt);
+    if (!needsDraw(now)) {
+      drewLast = false;
+      raf = requestAnimationFrame(frame);
+      return;
+    }
+    if (measure.on || mode !== 'walk') updateLabels();
     if (shadowDirty) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
     updateLamps();
     visuals.render(activeCam(), dt, now);
@@ -981,9 +1034,15 @@ export function createEngine(els: EngineEls) {
       );
     }
     adaptResolution(now, dt);
+    drewLast = true;
+    drawnAt = now;
     raf = requestAnimationFrame(frame);
   }
   raf = requestAnimationFrame(frame);
+  // Open the sound device while nothing is happening, so the first click does not wait for it.
+  const idle = (window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+  if (idle) idle(() => sound.warm(), { timeout: 4000 });
+  else window.setTimeout(() => sound.warm(), 2000);
 
   const startRoom = urlOption('room');
   if (startRoom) focusRoom(startRoom);
@@ -991,6 +1050,8 @@ export function createEngine(els: EngineEls) {
 
   return {
     /** Handles for tuning and tests; nothing in the app depends on this. */
+    /** The graphics chip drawing the view, and whether it is the processor standing in for one. */
+    gpu,
     debug: { scene, renderer, visuals, placement, sun, hemi, fill, pointLights, lampPool, cameras: { persp, ortho, walkCam }, get apt() { return apt; } },
     focusRoom,
     /**
@@ -1012,7 +1073,7 @@ export function createEngine(els: EngineEls) {
         renderer.setPixelRatio(ratio);
         renderer.setSize(w, h);
         visuals.setSize(w, h, ratio);
-        visuals.setQuality(getState().hq);
+        visuals.setQuality(effectsOn(getState().hq));
         invalidate();
       });
     },
@@ -1059,6 +1120,7 @@ export function createEngine(els: EngineEls) {
       cancelAnimationFrame(raf);
       ac.abort();
       unsubscribe();
+      wakeOnChange();
       themeWatch.disconnect();
       sizeWatch.disconnect();
       placement.dispose();

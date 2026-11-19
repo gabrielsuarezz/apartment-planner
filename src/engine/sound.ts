@@ -320,6 +320,23 @@ export const sound = {
       // A sound is never worth breaking the interaction that asked for it.
     }
   },
+  /**
+   * Opens the audio device ahead of time, while nothing else is happening, and starts it on the
+   * first click or key. Opening it takes Windows about a fifth of a second, which would otherwise
+   * stall the first click on the floor.
+   */
+  warm(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      const a = open();
+      if (!a || a.ctx.state === 'running') return;
+      const start = () => { a.ctx.resume().catch(() => {}); };
+      window.addEventListener('pointerdown', start, { capture: true, once: true });
+      window.addEventListener('keydown', start, { capture: true, once: true });
+    } catch {
+      // Sound simply opens on first use instead.
+    }
+  },
   setMuted(m: boolean): void {
     muted = m;
   },

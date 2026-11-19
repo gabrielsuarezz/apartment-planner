@@ -19,8 +19,14 @@ Vitest 4+ need, so the toolchain is pinned to Vite 6 and Vitest 3. After a Node 
 bump both in package.json.
 
 Useful URL options: `?plan=<id>`, `?view=overview|plan|walk`, `?light=morning|midday|sunset|night`,
-`?room=<room id>`, `?hq=0|1`, `?walls=up|auto|down`, `?tray=0|1`, and `?fresh=1` (ignore and do
-not write anything saved on this device; used by tests).
+`?room=<room id>`, `?hq=0|1`, `?walls=up|auto|down`, `?tray=0|1`, `?gpu=software|hardware`
+(act as if Chrome is or is not drawing without the graphics card), and `?fresh=1` (ignore and
+do not write anything saved on this device; used by tests).
+
+If it is slow or choppy in Chrome: the app draws only while something changes, so a still
+view costs nothing. Lasting stutter usually means Chrome's own graphics process is stuck after
+a driver crash, which slows every 3D page; restart Chrome fully (`chrome://restart`). The app
+says so when Chrome has fallen back to drawing on the processor.
 
 Conventions, design decisions, known traps and the detailed plan for the next work are in
 `docs/DEVELOPING.md`. Read it before changing code.

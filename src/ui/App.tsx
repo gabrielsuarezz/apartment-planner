@@ -99,6 +99,7 @@ export function App() {
         <ShoppingList />
         <PhotoBar />
         {gl !== 'ok' && <GlNotice failed={gl === 'failed'} />}
+        {gl === 'ok' && engine?.gpu.software && <SoftwareNotice />}
       </div>
     </EngineContext.Provider>
   );
@@ -124,6 +125,34 @@ function GlNotice({ failed }: { failed: boolean }) {
             : 'The graphics card reset. Bringing it back…'}
       </p>
       {slow && <button type="button" className="primary" onClick={() => window.location.reload()}>Reload</button>}
+    </div>
+  );
+}
+
+/**
+ * Shown when Chrome is drawing the view on the processor instead of the graphics card, which
+ * happens after a graphics driver crash or with hardware acceleration off. Everything works,
+ * just slowly, and the fix is in the browser, not the page.
+ */
+function SoftwareNotice() {
+  const [hidden, setHidden] = useState(() => {
+    try { return sessionStorage.getItem('planner:software-ok') === '1'; } catch { return false; }
+  });
+  if (hidden) return null;
+  const close = () => {
+    setHidden(true);
+    try { sessionStorage.setItem('planner:software-ok', '1'); } catch { /* fine */ }
+  };
+  return (
+    <div id="software-notice" className="panel" role="status">
+      <strong>Your graphics card is not being used</strong>
+      <p>
+        Chrome is drawing this on the processor, so it will be slow and the HD effects are off.
+        Restart Chrome fully (type <code>chrome://restart</code> in the address bar). If that does
+        not help, turn on &ldquo;Use graphics acceleration when available&rdquo; in Chrome&rsquo;s
+        Settings, under System.
+      </p>
+      <button type="button" onClick={close}>OK</button>
     </div>
   );
 }

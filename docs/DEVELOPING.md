@@ -62,8 +62,26 @@ the decisions behind the code, the traps already found, and the detailed plan fo
 ## Traps already found
 
 - three 0.187: `Sky` outputs raw HDR, so visuals.js patches it with the old film curve
-  (`compressSky`); light units changed (see `tune` in visuals.js). PCFSoftShadowMap falls back
-  to PCF with a warning; harmless.
+  (`compressSky`); light units changed (see `tune` in visuals.js). PCFSoftShadowMap is gone,
+  so the engine asks for PCFShadowMap.
+- Frames are drawn on demand (`needsDraw` in engine.ts): when the camera moved, for a second
+  after any input, store change or `invalidate()`, at 30 fps while standing in walk mode, and
+  once a second otherwise. Anything that changes the picture on its own, without input or the
+  store, must call `invalidate()` or it shows up to a second late.
+- Static meshes are merged per material (`merge.ts`, called at the end of `buildApartment` and
+  `buildSurroundings`), group by group: each wall's full, cut and hung groups, the fixtures,
+  the ceiling. Doors stay separate. A new part that moves, is clicked, or is looked up later
+  needs a `userData` entry or a place in `keep`, or it gets folded away. In Chrome on Windows
+  every draw call goes through ANGLE to Direct3D, so the count of meshes, not the triangles,
+  decides the frame time; the scene is drawn several times a frame.
+- n8ao's `transparencyAware` (on by itself once it sees glass) walks the scene four times and
+  draws it twice more every frame. It is turned off.
+- Chrome can lose the WebGL context (a driver reset) or fall back to drawing on the processor
+  (SwiftShader) after a GPU process crash. App.tsx rebuilds the engine when the context comes
+  back, and `engine.gpu.software` turns the effects off and shows how to fix it. A stuck Chrome
+  GPU process also slows every WebGL page on the machine with regular ~90 ms stalls; only a
+  Chrome restart clears it (compare with a bare WebGL page before blaming the app). Headless
+  test runs draw on SwiftShader too, so `?fresh=1` counts as hardware unless `?gpu=software`.
 - Sunbeam shader NaNs under MSAA blackened the walk view; keep its clamps.
 - postprocessing's EffectComposer leaves `renderer.autoClear = false`; anything that renders
   afterwards must save and restore renderer state (outline.ts does).

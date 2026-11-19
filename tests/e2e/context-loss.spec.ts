@@ -23,3 +23,20 @@ test('recovers after the 3D context is lost', async ({ page }) => {
   });
   await expect(page.locator('#stage canvas')).toHaveCount(1);
 });
+
+test('says so when Chrome draws on the processor', async ({ page }) => {
+  await page.goto('/?fresh=1&tray=0&gpu=software');
+  const note = page.locator('#software-notice');
+  await expect(note).toBeVisible();
+  await expect(note).toContainText('chrome://restart');
+  const hq = await page.evaluate(() => (window as unknown as { __planner: { gpu: { software: boolean } } }).__planner.gpu.software);
+  expect(hq).toBe(true);
+  await note.getByRole('button', { name: 'OK' }).click();
+  await expect(note).toHaveCount(0);
+});
+
+test('a normal test run is not treated as drawing on the processor', async ({ page }) => {
+  await page.goto('/?fresh=1&tray=0');
+  await page.waitForFunction(() => !!(window as unknown as { __planner?: unknown }).__planner);
+  await expect(page.locator('#software-notice')).toHaveCount(0);
+});
