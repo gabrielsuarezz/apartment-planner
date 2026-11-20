@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_ITEMS, BUILTIN_PLANS, STARTING_LAYOUTS } from '../../src/data';
 import { KIT } from '../../src/engine/kit/index.js';
-import { applyOverride, buildKey, displayName, groupOf, isMounted, keepsBack, mergeCatalog, missingItem, ownItemId, placementOf, priceNumber, priceOf, sizeLabel, sizeTrust, specFor, standsOnFloor, swapOptions, topOf } from '../../src/model/catalog';
+import { applyOverride, buildKey, displayName, groupOf, isMounted, keepsBack, mergeCatalog, missingItem, ownItemId, placementOf, priceNumber, priceOf, searchText, sizeLabel, sizeTrust, specFor, standsOnFloor, swapOptions, topOf } from '../../src/model/catalog';
 import type { Catalog } from '../../src/model/catalog';
 import type { CatalogItem, Entry } from '../../src/model/types';
 
@@ -179,16 +179,17 @@ describe('tops and backs', () => {
 
 describe('swap options', () => {
   const ids = (s: CatalogItem, c: Catalog = catalog) => swapOptions(s, c).map((x) => x.id);
-  const sofas = ['offerup-curved-boucle-sofa', 'basic-sofa-3', 'basic-sofa-apartment', 'basic-loveseat', 'basic-sectional-right', 'basic-sectional-left'];
+  const sofas = ['offerup-curved-boucle-sofa', 'basic-sofa-3', 'basic-sofa-apartment', 'basic-loveseat', 'basic-sectional-right', 'basic-sectional-left',
+    'mcm-sofa-tufted', 'mcm-sofa-danish', 'mcm-loveseat', 'mcm-daybed'];
 
   it('offers the same kind of piece, itself included, real pieces first', () => {
     expect(ids(catalog['basic-loveseat'])).toEqual(sofas);
     expect(ids(catalog['offerup-curved-boucle-sofa'])).toEqual(sofas);
-    expect(ids(catalog['basic-coffee-round'])).toEqual(['ikea-stockholm-oval-walnut', 'basic-coffee-rect', 'basic-coffee-round']);
+    expect(ids(catalog['basic-coffee-round'])).toEqual(['ikea-stockholm-oval-walnut', 'basic-coffee-rect', 'basic-coffee-round', 'mcm-coffee-surfboard', 'mcm-coffee-glass', 'mcm-coffee-tulip']);
   });
   it('keeps to the category once it has two pieces', () => {
     expect(ids(catalog['secretlab-titan-evo'])).toEqual(['secretlab-titan-evo', 'basic-desk-chair']);
-    expect(ids(catalog['basic-dining-round'])).toEqual(['basic-dining-4', 'basic-dining-6', 'basic-dining-round']);
+    expect(ids(catalog['basic-dining-round'])).toEqual(['basic-dining-4', 'basic-dining-6', 'basic-dining-round', 'mcm-dining-tulip-round', 'mcm-dining-tulip-oval', 'mcm-dining-teak']);
   });
   it('falls back to the whole group when the category has only this piece', () => {
     const bench = ids(catalog['basic-bench']);
@@ -202,7 +203,7 @@ describe('swap options', () => {
   });
   it('only offers pieces that live in the same place', () => {
     // two of the three mirrors hang on a wall; the leaning one stands with the other floor decor
-    expect(ids(catalog['basic-mirror-arch'])).toEqual(['basic-mirror-round', 'basic-mirror-arch']);
+    expect(ids(catalog['basic-mirror-arch'])).toEqual(['basic-mirror-round', 'basic-mirror-arch', 'mcm-sunburst']);
     expect(ids(catalog['basic-mirror-floor'])).toEqual(['basic-plant-fiddle', 'basic-plant-palm', 'basic-plant-snake', 'basic-plant-bush', 'basic-mirror-floor', 'basic-person', 'basic-person-tall']);
     const where = (id: string) => placementOf(catalog[id]);
     expect(ids(catalog['basic-vase-flowers'])).toEqual(expect.arrayContaining(['basic-vase-flowers', 'basic-books', 'basic-plant-small']));
@@ -235,7 +236,7 @@ describe('built-in data', () => {
     expect(generic.length).toBeGreaterThanOrEqual(50);
     for (const i of generic) {
       expect(kinds.has(i.kind!), i.id).toBe(true);
-      expect(i.id.startsWith('basic-')).toBe(true);
+      expect(/^(basic|mcm)-/.test(i.id), i.id).toBe(true);
       expect(i.notes).toContain('stand-in');
       if (i.variants) expect(new Set(i.variants.map((v) => v.id)).size).toBe(i.variants.length);
       if (placementOf(i) === 'wall') expect(i.defaultElev).toBeGreaterThan(0);
@@ -264,5 +265,21 @@ describe('built-in data', () => {
         expect(s.y).toBeLessThan(Math.max(...ys));
       }
     }
+  });
+});
+
+describe('mid-century collection', () => {
+  const mcm = BUILTIN_ITEMS.filter((i) => i.style === 'midcentury');
+  it('is a full set of stand-ins across the kinds of piece', () => {
+    expect(mcm.length).toBeGreaterThanOrEqual(40);
+    expect(new Set(mcm.map(groupOf))).toEqual(new Set(['seating', 'beds', 'tables', 'storage', 'lighting', 'decor', 'rugs']));
+    for (const i of mcm) {
+      expect(i.generic, i.id).toBe(true);
+      expect(i.notes, i.id).toMatch(/Look for: .+\./);
+    }
+  });
+  it('is found by searching for the style', () => {
+    for (const word of ['mid-century', 'midcentury', 'mcm', 'danish']) expect(mcm.every((i) => searchText(i).includes(word)), word).toBe(true);
+    expect(searchText(BUILTIN_ITEMS.find((i) => i.id === 'basic-sofa-3')!)).not.toContain('mid-century');
   });
 });

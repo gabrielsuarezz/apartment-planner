@@ -45,7 +45,8 @@ through the same actions.
   from, and which lamps get one), `units.ts`.
 - `src/data/`: what ships with the app. `plans/` (one file per floor plan, in feet),
   `catalog/ours.ts` (the real pieces we have picked, in inches), `catalog/basics.ts`
-  (generic stand-ins at typical sizes), `index.ts` (registers plans and items, and holds
+  (generic stand-ins at typical sizes), `catalog/midcentury.ts` (a mid-century modern
+  collection of stand-ins, each with a "Look for" shopping note), `index.ts` (registers plans and items, and holds
   each plan's starting layout).
 - `src/store/`: `index.ts` (state and every action, including undo), `library.ts` (saving
   on this device: layouts, your own pieces, your size edits, room presets), `prefs.ts` (per-device
@@ -113,6 +114,24 @@ inches and never depends on a plan, so every piece works in any home.
   at twice the screen's resolution, with the effects on, named after the plan, layout and
   day. Esc or Done brings the interface back.
 - Sound on or off from the toolbar.
+
+## Mid-century collection
+
+The Furnish tray has a Mid-century tab (search also finds it with "mid-century", "mcm" or
+"danish"): about 50 generic pieces in the style of the 1950s and 60s, across seating, beds,
+tables, storage, lighting, rugs and decor, in period colors and teak, walnut and rosewood.
+Each piece's card notes what to search for when shopping for the real thing. They swap with
+the plain stand-ins of the same kind, so `[` and `]` on any sofa or table flips through them
+too. See them all at `/?gallery=1&style=midcentury`.
+
+The kit gained what the style needs: splayed tapered legs (sofas, chairs, tables, case
+pieces, beds), Danish wood arms, button tufting and bench seats on sofas, a curved-back dining
+chair, molded shell chairs (`shellchair`: dowel, wire, pedestal or rocker base) and a plywood
+lounge chair and ottoman (`lounge`), both in `kit/midcentury.js`; tulip pedestal tables;
+sliding, slatted and mixed door-and-drawer fronts with finger or tab pulls, and an open stand;
+a cane headboard; sputnik and saucer pendants, a mushroom table lamp, a sunburst mirror,
+diamond, atomic and scallop rug patterns, and abstract "shapes" art. A piece's `style` field
+puts it in a collection; `STYLES` in model/catalog.ts lists the collections.
 
 ## Adding a furniture piece
 

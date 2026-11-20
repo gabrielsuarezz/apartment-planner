@@ -4,21 +4,43 @@ import * as T from 'three';
 import { part } from './finishes.js';
 import { box, clamp, cyl, opt, rod, scaleUV, soft, V } from './parts.js';
 
-/** Legs at the given [x, z] spots, from the floor up to height h. */
-function legs(g, style, spots, h, mat) {
+/**
+ * Legs at the given [x, z] spots, from the floor up to height h. 'splay' is the mid-century
+ * leg: round, tapering toward the floor and angled out from the middle of the piece.
+ */
+export function legs(g, style, spots, h, mat) {
   if (style === 'none' || h <= 0.2) return;
   spots.forEach(([x, z]) => {
     if (style === 'block') box(g, 2.4, h, 2.4, mat, x, h / 2, z);
     else if (style === 'metal') cyl(g, 0.45, 0.45, h, mat, x, 0, z, 10);
-    else cyl(g, 1.0, 0.6, h, mat, x, 0, z, 14);
+    else if (style === 'splay') {
+      const out = clamp(h * 0.22, 0.8, 2.6);
+      rod(g, V(x + Math.sign(x) * out, 0, z + Math.sign(z) * out * 0.7), V(x, h + 0.3, z), 0.45, 0.95, mat, 14);
+    } else cyl(g, 1.0, 0.6, h, mat, x, 0, z, 14);
   });
+}
+
+/** Buttons pressed into a cushion face: rows × cols across a w × h face centered at (x, y, z). */
+function buttons(g, mat, x, y, z, w, h, cols, rows, tilt = 0) {
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const bx = x - w / 2 + (w * (c + 0.5)) / cols + (r % 2 ? (w / cols) * 0.25 : -(w / cols) * 0.25) * (cols > 1 ? 1 : 0);
+      const by = y - h / 2 + (h * (r + 0.5)) / rows;
+      const b = new T.Mesh(new T.SphereGeometry(0.42, 10, 6), mat);
+      b.scale.set(1, 1, 0.55);
+      b.position.set(bx, by, z - Math.sin(tilt) * (by - y));
+      g.add(b);
+    }
+  }
 }
 
 /*
   Sofa, loveseat, armchair or sectional.
-  params: seats, arms (track | round | slim | none), legs (taper | block | metal | none),
-          back (cushions | tight), seatHeight, armHeight, legHeight,
-          chaise (left | right, as you face it) with bodyDepth for an L-shaped piece.
+  params: seats, arms (track | round | slim | wood | none), legs (taper | splay | block | metal | none),
+          back (cushions | tight), seatHeight, armHeight, legHeight, tufted (buttons in the
+          back), bench (one long seat cushion), chaise (left | right, as you face it) with
+          bodyDepth for an L-shaped piece.
+  'wood' arms are the Danish kind: a slim wooden rail on posts, open underneath, in the legs' finish.
 */
 export function sofa(spec) {
   const g = new T.Group();
@@ -34,7 +56,10 @@ export function sofa(spec) {
   const bodyD = chaise ? clamp(opt(p, 'bodyDepth', 38), 24, D) : D;
   const legH = legStyle === 'none' ? 0.6 : clamp(opt(p, 'legHeight', 5), 1, 9);
   const seatH = clamp(opt(p, 'seatHeight', 18), legH + 7, H - 5);
-  const armW = arms === 'none' ? 0 : arms === 'slim' ? 4 : arms === 'round' ? 9 : 7;
+  const tufted = !!opt(p, 'tufted', false);
+  const bench = !!opt(p, 'bench', false);
+  const woodArms = arms === 'wood';
+  const armW = arms === 'none' ? 0 : arms === 'slim' ? 4 : arms === 'round' ? 9 : woodArms ? 2.6 : 7;
   const armH = clamp(opt(p, 'armHeight', seatH + 7), seatH + 2, H);
   const backT = clamp(bodyD * 0.2, 5, 9);
   const innerW = W - 2 * armW;
@@ -48,23 +73,37 @@ export function sofa(spec) {
   // frame, back and arms
   soft(g, W, baseH, bodyD, 1.2, fabric, 0, legH + baseH / 2, zBodyMid);
   soft(g, W, H - legH - 1, backT, 2, fabric, 0, legH + (H - legH - 1) / 2 + 1, zBack + backT / 2);
-  if (armW) {
+  if (woodArms) {
+    [-1, 1].forEach((sx) => {
+      const x = sx * (W / 2 - armW / 2);
+      soft(g, armW, 1.4, bodyD - 2, 0.6, legMat, x, armH - 0.7, zBodyMid + 0.6);
+      rod(g, V(x, legH + baseH - 0.5, zFront - 3), V(x, armH - 1.2, zFront - 2.2), 0.65, 0.65, legMat, 12);
+      box(g, armW * 0.6, armH - legH - baseH, 2.2, legMat, x, legH + baseH + (armH - legH - baseH) / 2 - 0.6, zBack + backT + 1);
+    });
+  } else if (armW) {
     [-1, 1].forEach((sx) => {
       soft(g, armW, armH - legH, bodyD, arms === 'round' ? armW / 2 - 0.3 : 1.6, fabric, sx * (W / 2 - armW / 2), legH + (armH - legH) / 2, zBodyMid);
     });
   }
 
   // seat and back cushions; a chaise replaces the cushion at its end with one long cushion
+  if (bench && !chaise) soft(g, innerW - 0.5, cushionT, seatD, 2, fabric, 0, seatH - cushionT / 2, zBack + backT + 0.2 + seatD / 2);
   for (let i = 0; i < seats; i++) {
     const x = -innerW / 2 + cw * (i + 0.5);
     const isChaise = chaise && ((side === 1 && i === seats - 1) || (side === -1 && i === 0));
     const len = isChaise ? D - backT - 0.4 : seatD;
-    soft(g, cw - 0.5, cushionT, len, 2, fabric, x, seatH - cushionT / 2, zBack + backT + 0.2 + len / 2);
+    if (!bench || chaise) soft(g, cw - 0.5, cushionT, len, 2, fabric, x, seatH - cushionT / 2, zBack + backT + 0.2 + len / 2);
     if (!tight) {
       const bh = clamp(H - seatH - 1.5, 6, 22);
       const cushion = soft(g, cw - 1.2, bh, 6, 2.6, fabric, x, seatH + bh / 2 + 0.3, zBack + backT + 2.4);
       cushion.rotation.x = -0.13;
+      if (tufted) buttons(g, fabric, x, seatH + bh / 2 + 0.3, zBack + backT + 5.45, cw - 6, bh - 5, 2, 2, -0.13);
     }
+  }
+  if (tight && tufted) {
+    const bh = H - seatH - 2;
+    const cols = Math.max(2, Math.round(innerW / 11));
+    buttons(g, fabric, 0, seatH + bh / 2 + 0.5, zBack + backT + 0.1, innerW - 6, bh - 3, cols, 2);
   }
 
   // the chaise's own base, flush with the outer edge
@@ -111,7 +150,7 @@ export function ottoman(spec) {
 
 /*
   Dining chair, stool, bench or simple desk chair.
-  params: style (dining | stool | bench | office), back (solid | slat | none), seatHeight,
+  params: style (dining | stool | bench | office), back (solid | slat | curve | none), seatHeight,
           seat (rect | round), pad (true for an upholstered seat), legs (taper | block | metal).
   For a stool or bench with no back, the overall height is the seat height.
 */
@@ -181,7 +220,17 @@ export function chair(spec) {
     const bh = H - seatH;
     const z = -D / 2 + 0.9;
     [-1, 1].forEach((sx) => rod(g, V(sx * (W / 2 - 1.4), seatH - 1, z), V(sx * (W / 2 - 1.4), H, z - 1.6), 0.8, 0.7, frame, 10));
-    if (back === 'slat') {
+    if (back === 'curve') {
+      // A bent rail that wraps around the sitter, on a wide center splat: the mid-century
+      // dining chair.
+      const R = W * 0.62, span = 1.5;
+      const rail = new T.Mesh(new T.TorusGeometry(R, 1.0, 10, 40, span), frame);
+      rail.rotation.set(Math.PI / 2, 0, -Math.PI / 2 - span / 2);
+      rail.scale.set(1, 1, 1.6);
+      rail.position.set(0, H - 1.6, z - 1.4 + R);
+      g.add(rail);
+      soft(g, W * 0.36, bh - 4.5, 0.8, 0.35, frame, 0, seatH + (bh - 4.5) / 2 + 0.5, z - 1);
+    } else if (back === 'slat') {
       const n = Math.max(3, Math.round(W / 4.5));
       for (let i = 1; i < n; i++) {
         const x = -W / 2 + 1.4 + ((W - 2.8) * i) / n;

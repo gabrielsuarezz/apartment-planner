@@ -169,6 +169,8 @@ export interface CatalogItem {
   estimate?: string;
   /** a stand-in at a typical size, not a real product */
   generic?: boolean;
+  /** a design style the piece belongs to, for browsing a collection ('midcentury') */
+  style?: string;
   /** added in the app rather than shipped with it */
   custom?: boolean;
   /** which kind of piece it was added as (see model/presets), so it can be reopened for editing */

@@ -27,6 +27,7 @@ export const WOOD = {
   birch: '#e6d5b4',
   teak: '#a8713f',
   cherry: '#93502f',
+  rosewood: '#5c2f22',
   walnut: '#7b5034',
   mahogany: '#6a3a26',
   espresso: '#3b2a22',

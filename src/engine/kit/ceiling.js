@@ -11,7 +11,8 @@
   The body runs from elev to elev + h, and a cord rises from its top to a small canopy against
   the ceiling. Glowing parts (bulbs, diffusers, lit linings, opal glass) cast no shadow.
 
-  params: style (drum | globe | dome | cone | linear). A linear light is a slim bar lit from
+  params: style (drum | globe | dome | cone | sputnik | saucer | linear). A sputnik is a metal
+  hub with arms radiating to bare bulbs; a saucer a wide, flattened opal shade. A linear light is a slim bar lit from
   below, or with shades (2 to 8) a row of small shades on a rail, shaped by shade (drum | globe
   | dome | cone).
   finishes: shade, metal (cord, canopy and hardware). A globe's shade color is its glass, lit
@@ -25,7 +26,7 @@ import { clearGlass } from './tabletop.js';
 /** Cord drawn above the fixture when there is no ceiling to reach (thumbnails, the gallery). */
 const SHORT_CORD = 18;
 const CANOPY = { r: 2.5, h: 1 };
-const SHADE = { drum: 'fabric:#ece6d9:linen', globe: 'paper:#f6f2ea', dome: 'metal:black', cone: 'metal:black', linear: 'metal:black' };
+const SHADE = { drum: 'fabric:#ece6d9:linen', globe: 'paper:#f6f2ea', dome: 'metal:black', cone: 'metal:black', sputnik: 'metal:brass', saucer: 'paper:#f6f2ea', linear: 'metal:black' };
 
 const made = new Map();
 // A material made here rather than from a finish description, shared by key. Do not modify.
@@ -155,7 +156,39 @@ function cone(g, m, x, z, y0, y1, R) {
   return y1;
 }
 
-const SHAPES = { drum, globe, dome, cone };
+// A metal hub with arms radiating evenly in every direction, each ending in a bare bulb.
+function sputnik(g, m, x, z, y0, y1, R) {
+  const cy = (y0 + y1) / 2, reach = Math.min(R, (y1 - y0) / 2) - 1.2;
+  const hub = add(g, new T.SphereGeometry(clamp(R * 0.1, 1.2, 2.6), 24, 16), m.shade, x, cy, z);
+  hub.castShadow = true;
+  const n = 18;
+  for (let k = 0; k < n; k++) {
+    // spread the arms with a golden-angle spiral, flattened a little toward the horizontal
+    const yv = 1 - (2 * (k + 0.5)) / n, rr = Math.sqrt(1 - yv * yv), a = k * 2.39996;
+    const d = V(Math.cos(a) * rr, yv * 0.7, Math.sin(a) * rr).normalize();
+    const end = V(x + d.x * reach, cy + d.y * reach, z + d.z * reach);
+    rod(g, V(x, cy, z), end, 0.13, 0.13, m.shade, 6);
+    cyl(g, 0.32, 0.3, 0.8, m.shade, end.x, end.y - 0.4, end.z, 8);
+    glowing(add(g, new T.SphereGeometry(0.75, 12, 8), bulb(), end.x + d.x * 0.6, end.y + d.y * 0.6, end.z + d.z * 0.6));
+  }
+  rod(g, V(x, cy, z), V(x, y1, z), 0.3, 0.3, m.shade, 8);
+  return y1;
+}
+
+// A wide, flattened opal shade with a small metal cap: the saucer, or bubble, lamp.
+function saucer(g, m, x, z, y0, y1, R) {
+  const h = y1 - y0, cy = y0 + h * 0.45;
+  const s = glowing(add(g, new T.SphereGeometry(R, 48, 24), opal(finishColor(m.shadeDesc)), x, cy, z));
+  s.scale.set(1, (h * 0.45) / R, 1);
+  [0.25, 0.5, 0.75].forEach((t) => {
+    const ring = add(g, new T.TorusGeometry(R * Math.sqrt(1 - (t * 2 - 1) ** 2 * 0.8) * 1.002, 0.06, 6, 64), lit('#f3ece0'), x, cy - h * 0.45 + h * 0.9 * t, z);
+    ring.rotation.x = Math.PI / 2;
+  });
+  cyl(g, clamp(R * 0.12, 1, 2.2), clamp(R * 0.14, 1.2, 2.6), Math.max(0.6, y1 - (cy + h * 0.45)) + 0.4, m.metal, x, cy + h * 0.45 - 0.4, z, 24);
+  return y1;
+}
+
+const SHAPES = { drum, globe, dome, cone, sputnik, saucer };
 
 // A cord from `from` up to a canopy against the ceiling.
 function hang(g, metal, x, z, from, ceiling, r = 0.11) {

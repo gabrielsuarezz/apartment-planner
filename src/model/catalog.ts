@@ -172,8 +172,12 @@ export function buildKey(spec: Spec): string {
 }
 
 /** Lowercase text a search box matches against. */
+/** Design styles with a tab of their own in the Furnish tray, and the words that find them. */
+export const STYLES: [string, string, string][] = [['midcentury', 'Mid-century', 'mid-century midcentury modern mcm retro danish 1950s 1960s']];
+
 export function searchText(s: CatalogItem): string {
-  return [s.name, s.brand, s.category, s.material, s.kind, s.generic ? 'typical stand-in' : ''].join(' ').toLowerCase();
+  const style = STYLES.find(([id]) => id === s.style);
+  return [s.name, s.brand, s.category, s.material, s.kind, s.generic ? 'typical stand-in' : '', style ? style[2] : ''].join(' ').toLowerCase();
 }
 
 /** A fresh id for a piece the user adds, derived from its name. */

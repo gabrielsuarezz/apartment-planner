@@ -1,7 +1,7 @@
 /* The Furnish tray: browse the catalog by category, then drag a piece into the room or
    click it and click the floor. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { GROUPS, groupOf, priceOf, searchText, sizeTrust } from '../model/catalog';
+import { GROUPS, groupOf, priceOf, searchText, sizeTrust, STYLES } from '../model/catalog';
 import type { CatalogItem } from '../model/types';
 import { inchesRound } from '../model/units';
 import { actions, currentEntries, useApp } from '../store';
@@ -29,7 +29,9 @@ export function CatalogTray() {
 
   const list = useMemo(() => Object.values(items), [items]);
   const present = useMemo(() => new Set<string>(list.map(groupOf)), [list]);
-  const tabs: [string, string][] = [['ours', 'Ours'], ...GROUPS.filter(([id]) => present.has(id)), ['all', 'All']];
+  // A style tab (Mid-century) shows its whole collection across every kind of piece.
+  const styles = useMemo(() => STYLES.filter(([id]) => list.some((s) => s.style === id)), [list]);
+  const tabs: [string, string][] = [['ours', 'Ours'], ...styles.map(([id, label]): [string, string] => ['style:' + id, label]), ...GROUPS.filter(([id]) => present.has(id)), ['all', 'All']];
   const active = tabs.some(([id]) => id === group) ? group : 'ours';
   const counts = useMemo(() => {
     const n: Record<string, number> = {};
@@ -39,8 +41,12 @@ export function CatalogTray() {
   const q = query.trim().toLowerCase();
   // A search looks through everything; otherwise the tab decides. Real pieces come before stand-ins.
   const visible = useMemo(() => {
-    const match = (s: CatalogItem) => (q ? searchText(s).includes(q) : active === 'all' || (active === 'ours' ? !s.generic : groupOf(s) === active));
-    return list.filter(match).sort((a, b) => Number(!!a.generic) - Number(!!b.generic));
+    const style = active.startsWith('style:') ? active.slice(6) : null;
+    const match = (s: CatalogItem) => (q ? searchText(s).includes(q)
+      : active === 'all' || (style ? s.style === style : active === 'ours' ? !s.generic : groupOf(s) === active));
+    const order = (s: CatalogItem) => GROUPS.findIndex(([id]) => id === groupOf(s));
+    // a collection reads room by room: seating, then beds, tables, storage and so on
+    return list.filter(match).sort((a, b) => Number(!!a.generic) - Number(!!b.generic) || (style ? order(a) - order(b) : 0));
   }, [list, q, active]);
 
   // Other panels move out of the tray's way using its height.

@@ -7,7 +7,7 @@ import { useEngine } from './App';
 
 const WOOD_TONES: [string, string][] = [
   ['oak', 'Oak'], ['walnut', 'Walnut'], ['ash', 'Ash'], ['maple', 'Maple'], ['pine', 'Pine'], ['teak', 'Teak'],
-  ['cherry', 'Cherry'], ['espresso', 'Espresso'], ['white', 'White'], ['black', 'Black'], ['gray', 'Gray']
+  ['cherry', 'Cherry'], ['rosewood', 'Rosewood'], ['espresso', 'Espresso'], ['white', 'White'], ['black', 'Black'], ['gray', 'Gray']
 ];
 const METALS: [string, string][] = [['black', 'Black'], ['brass', 'Brass'], ['gold', 'Gold'], ['bronze', 'Bronze'], ['chrome', 'Chrome'], ['steel', 'Steel'], ['white', 'White']];
 const WEAVES: [string, string][] = [['linen', 'Woven'], ['boucle', 'Bouclé'], ['velvet', 'Velvet'], ['knit', 'Knit'], ['leather', 'Leather']];

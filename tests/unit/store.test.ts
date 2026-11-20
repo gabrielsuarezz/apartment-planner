@@ -217,7 +217,7 @@ describe('editing pieces', () => {
 });
 
 describe('swapping a piece', () => {
-  const sofas = ['offerup-curved-boucle-sofa', 'basic-sofa-3', 'basic-sofa-apartment', 'basic-loveseat', 'basic-sectional-right', 'basic-sectional-left'];
+  const sofas = ['offerup-curved-boucle-sofa', 'basic-sofa-3', 'basic-sofa-apartment', 'basic-loveseat', 'basic-sectional-right', 'basic-sectional-left', 'mcm-sofa-tufted', 'mcm-sofa-danish', 'mcm-loveseat', 'mcm-daybed'];
 
   it('swaps the selected piece in place, keeping its back to the wall', () => {
     const sofa = byItem('offerup-curved-boucle-sofa');
@@ -235,13 +235,13 @@ describe('swapping a piece', () => {
     const sofa = byItem('offerup-curved-boucle-sofa');
     actions.select(sofa.uid);
     actions.cycleSwap(-1);
-    expect(byUid(sofa.uid).item).toBe(sofas[5]);
-    expect(getState().toast?.msg).toBe('Sectional, chaise on the left · 6 of 6');
+    expect(byUid(sofa.uid).item).toBe(sofas[sofas.length - 1]);
+    expect(getState().toast?.msg).toBe(`Daybed, armless · ${sofas.length} of ${sofas.length}`);
     actions.cycleSwap(1);
     expect(byUid(sofa.uid).item).toBe(sofas[0]);
     actions.cycleSwap(1);
     expect(byUid(sofa.uid).item).toBe(sofas[1]);
-    expect(getState().toast?.msg).toBe('Sofa, 3 seats · 2 of 6');
+    expect(getState().toast?.msg).toBe(`Sofa, 3 seats · 2 of ${sofas.length}`);
   });
   it('undoes several quick swaps of one piece in one step', () => {
     const sofa = byItem('offerup-curved-boucle-sofa');

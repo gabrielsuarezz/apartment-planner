@@ -1,5 +1,5 @@
 /* A contact sheet of the catalog, for checking models: open /?gallery=1, optionally with
-   &group=seating to narrow it or &variants=1 to see every color. */
+   &group=seating or &style=midcentury to narrow it, or &variants=1 to see every color. */
 import { useEffect, useMemo, useState } from 'react';
 import { renderThumbnails } from '../engine/thumbnails';
 import type { ThumbRequest } from '../engine/thumbnails';
@@ -13,7 +13,8 @@ export function Gallery() {
   const requests = useMemo(() => {
     const group = urlOption('group');
     const every = urlOption('variants') === '1';
-    const items = Object.values(getState().items).filter((i) => !group || groupOf(i) === group);
+    const style = urlOption('style');
+    const items = Object.values(getState().items).filter((i) => (!group || groupOf(i) === group) && (!style || i.style === style));
     return items.flatMap((item): (ThumbRequest & { label: string })[] =>
       every && item.variants
         ? item.variants.map((v) => ({ item, variant: v.id, key: `${item.id}:${v.id}`, label: `${item.name} · ${v.name}` }))

@@ -6,7 +6,7 @@ import { box, clamp, cyl, opt, rod, seeded, slab, soft, V } from './parts.js';
 
 /*
   Bed. The overall width and depth include the frame; the mattress fills what is left.
-  params: headboard (panel | upholstered | slat | none), frame (platform | legs),
+  params: headboard (panel | upholstered | slat | cane | none), frame (platform | legs | splay),
           railHeight (top of the frame), pillows.
   finishes: frame, headboard, bedding, pillows.
 */
@@ -16,18 +16,26 @@ export function bed(spec) {
   const W = spec.w, D = spec.d, H = spec.h;
   const frame = part(spec, 'frame', 'wood:oak');
   const style = opt(p, 'headboard', 'panel');
-  const hbMat = part(spec, 'headboard', style === 'upholstered' ? 'fabric:#cfc6b6:linen' : (spec.finish && spec.finish.frame) || 'wood:oak');
+  const hbMat = part(spec, 'headboard', style === 'upholstered' ? 'fabric:#cfc6b6:linen' : style === 'cane' ? 'wicker:#d6b98a' : (spec.finish && spec.finish.frame) || 'wood:oak');
   const bedding = part(spec, 'bedding', 'fabric:#f3f1ec:linen');
   const pillowMat = part(spec, 'pillows', 'fabric:#fbfaf7:linen');
   const mattressMat = finish('fabric:#efefea:linen');
-  const onLegs = opt(p, 'frame', 'platform') === 'legs';
-  const legH = onLegs ? 6 : 2;
+  const splay = opt(p, 'frame', 'platform') === 'splay';
+  const onLegs = splay || opt(p, 'frame', 'platform') === 'legs';
+  const legH = splay ? 8 : onLegs ? 6 : 2;
   const railH = clamp(opt(p, 'railHeight', onLegs ? 13 : 11), legH + 3, H);
-  const hbT = style === 'none' ? 0 : style === 'upholstered' ? 4 : 2.2;
+  const hbT = style === 'none' ? 0 : style === 'upholstered' ? 4 : style === 'cane' ? 2.6 : 2.2;
   const zBack = -D / 2, zHead = zBack + hbT, zFoot = D / 2;
 
   // headboard
-  if (style === 'slat') {
+  if (style === 'cane') {
+    // woven cane in a wooden frame, on two posts
+    const top = H, bottom = railH - 1;
+    [-1, 1].forEach((sx) => soft(g, 2.6, top, 2.6, 0.6, frame, sx * (W / 2 - 1.3), top / 2, zBack + 1.3));
+    soft(g, W, 2.4, 2.6, 0.8, frame, 0, top - 1.2, zBack + 1.3);
+    soft(g, W - 5.2, 1.6, 2.2, 0.5, frame, 0, bottom + 0.8, zBack + 1.3);
+    box(g, W - 5.2, top - bottom - 4, 0.5, hbMat, 0, (top - 2.4 + bottom + 1.6) / 2, zBack + 1.3);
+  } else if (style === 'slat') {
     [-1, 1].forEach((sx) => box(g, 2.2, H, 2.2, frame, sx * (W / 2 - 1.1), H / 2, zBack + 1.1));
     const n = Math.max(3, Math.round((H - railH) / 5));
     for (let i = 0; i < n; i++) box(g, W - 4.4, 2.2, 1.2, frame, 0, railH + 2 + ((H - railH - 4) * i) / Math.max(1, n - 1), zBack + 1.1);
@@ -39,7 +47,8 @@ export function bed(spec) {
   soft(g, W, railH - legH, zFoot - zHead, 0.6, frame, 0, legH + (railH - legH) / 2, (zHead + zFoot) / 2);
   const lx = W / 2 - 2.2;
   [[-lx, zBack + 2.2], [lx, zBack + 2.2], [-lx, zFoot - 2.2], [lx, zFoot - 2.2]].forEach(([x, z]) => {
-    if (onLegs) rod(g, V(x, 0, z), V(x, legH, z), 0.7, 1.1, frame, 12);
+    if (splay) rod(g, V(x + Math.sign(x) * 1.8, 0, z + Math.sign(z) * 1.2), V(x, legH + 0.5, z), 0.55, 1.15, frame, 14);
+    else if (onLegs) rod(g, V(x, 0, z), V(x, legH, z), 0.7, 1.1, frame, 12);
     else box(g, 3, legH, 3, frame, x, legH / 2, z);
   });
 
@@ -65,7 +74,7 @@ export function bed(spec) {
 
 /*
   Table: dining, coffee, side, console or desk.
-  params: shape (rect | round | oval), legs (four | pedestal | trestle | panel | hairpin),
+  params: shape (rect | round | oval), legs (four | splay | pedestal | tulip | trestle | panel | hairpin),
           topThickness, apron, shelf.
   finishes: top, legs.
 */
@@ -82,7 +91,16 @@ export function table(spec) {
   slab(g, shape, W, D, topT, topMat, H);
 
   const round = shape !== 'rect';
-  if (style === 'pedestal') {
+  if (style === 'tulip') {
+    // one turned stem flaring smoothly into a round foot, mid-century style
+    const r = Math.min(W, D) / 2;
+    const foot = clamp(r * 0.62, 7, 15), stem = clamp(r * 0.12, 1.5, 3), cap = clamp(r * 0.32, 3, 9);
+    const prof = [[foot, 0], [foot, 0.5], [foot * 0.82, 1.2], [foot * 0.45, 3], [stem * 1.15, under * 0.32], [stem, under * 0.55], [stem * 1.3, under * 0.8], [cap, under - 0.3], [cap, under]];
+    const lathe = new T.LatheGeometry(new T.SplineCurve(prof.map(([x, y]) => new T.Vector2(x, y))).getSpacedPoints(48), 48);
+    const m = new T.Mesh(lathe, legMat);
+    m.scale.set(1, 1, clamp(D / W, 0.6, 1.6));
+    g.add(m);
+  } else if (style === 'pedestal') {
     const r = Math.min(W, D) / 2;
     cyl(g, clamp(r * 0.14, 1.6, 4), clamp(r * 0.2, 2, 5), under - 1.2, legMat, 0, 1.2, 0, 24);
     const foot = cyl(g, r * 0.5, r * 0.56, 1.2, legMat, 0, 0, 0, 40);
@@ -108,9 +126,13 @@ export function table(spec) {
         return [Math.cos(a) * (W / 2 - inset) * 0.78, Math.sin(a) * (D / 2 - inset) * 0.78];
       })
       : [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => [sx * (W / 2 - inset), sz * (D / 2 - inset)]);
+    const splay = style === 'splay';
     spots.forEach(([x, z]) => {
       const sx = Math.sign(x), sz = Math.sign(z);
-      if (hair) {
+      if (splay) {
+        const out = clamp(under * 0.12, 1.2, 3);
+        rod(g, V(x + sx * out, 0, z + sz * out * 0.6), V(x, under, z), 0.55, 1.1, legMat, 14);
+      } else if (hair) {
         rod(g, V(x, 0, z), V(x - sx * 1.6, under, z), 0.3, 0.3, legMat, 8);
         rod(g, V(x, 0, z), V(x, under, z - sz * 1.6), 0.3, 0.3, legMat, 8);
       } else if (round) {
@@ -119,7 +141,7 @@ export function table(spec) {
         box(g, 2, under, 2, legMat, x, under / 2, z);
       }
     });
-    if (!round && !hair && opt(p, 'apron', H > 24)) {
+    if (!round && !hair && opt(p, 'apron', H > 24 && !splay)) {
       const ah = clamp(under * 0.12, 2, 4);
       [-1, 1].forEach((s) => {
         box(g, W - 2 * inset - 2, ah, 0.9, legMat, 0, under - ah / 2, s * (D / 2 - inset));
@@ -134,8 +156,12 @@ export function table(spec) {
 /*
   Storage with a grid of fronts: nightstand, dresser, sideboard, media console, wardrobe,
   cabinet, or an open bookcase.
-  params: cols, rows, fronts (drawers | doors | open), legs (plinth | taper | block | metal | none),
-          handles (bar | knob | none), books (fill open shelves).
+  params: cols, rows, fronts (drawers | doors | open | sliding | slats | mixed),
+          legs (plinth | taper | splay | frame | block | metal | none),
+          handles (bar | knob | finger | tab | none), books (fill open shelves).
+  Mid-century fronts: 'sliding' is a row of overlapping sliding doors, 'slats' doors with
+  vertical slats, 'mixed' doors at both ends with drawers between. 'frame' sets the body on an
+  open stand of rails and tapered legs; 'finger' is a routed slot to pull by, 'tab' a small metal tab.
   finishes: body, fronts, top, legs, handles.
 */
 export function casegood(spec) {
@@ -152,7 +178,7 @@ export function casegood(spec) {
   const fronts = opt(p, 'fronts', 'drawers');
   const legStyle = opt(p, 'legs', 'plinth');
   const handles = opt(p, 'handles', 'bar');
-  const legH = legStyle === 'none' ? 0 : legStyle === 'plinth' ? clamp(H * 0.08, 2, 4) : clamp(opt(p, 'legHeight', 6), 2, H * 0.4);
+  const legH = legStyle === 'none' ? 0 : legStyle === 'plinth' ? clamp(H * 0.08, 2, 4) : clamp(opt(p, 'legHeight', legStyle === 'splay' || legStyle === 'frame' ? 8 : 6), 2, H * 0.4);
   const bodyH = H - legH;
   const wall = 0.9;
 
@@ -163,7 +189,18 @@ export function casegood(spec) {
     [[-ix, -iz], [ix, -iz], [-ix, iz], [ix, iz]].forEach(([x, z]) => {
       if (legStyle === 'block') box(g, 2, legH, 2, legMat, x, legH / 2, z);
       else if (legStyle === 'metal') cyl(g, 0.45, 0.45, legH, legMat, x, 0, z, 10);
+      else if (legStyle === 'splay') rod(g, V(x + Math.sign(x) * 1.8, 0, z + Math.sign(z) * 1.1), V(x, legH + 0.4, z), 0.5, 1.05, legMat, 14);
+      else if (legStyle === 'frame') rod(g, V(x + Math.sign(x) * 0.5, 0, z + Math.sign(z) * 0.5), V(x, legH, z), 0.5, 0.85, legMat, 12);
       else rod(g, V(x + Math.sign(x) * 0.8, 0, z + Math.sign(z) * 0.6), V(x, legH, z), 0.55, 1.0, legMat, 12);
+    });
+  }
+
+  if (legStyle === 'frame') {
+    // the stand: a rail all round just under the body
+    const ix = W / 2 - 2.4, iz = D / 2 - 2.2;
+    [-1, 1].forEach((s) => {
+      box(g, 2 * ix, 1.4, 1, legMat, 0, legH - 0.7, s * iz);
+      box(g, 1, 1.4, 2 * iz, legMat, s * ix, legH - 0.7, 0);
     });
   }
 
@@ -187,22 +224,50 @@ export function casegood(spec) {
   // fronts sit slightly proud of the body with a small reveal between them
   const gap = 0.35, fw = (innerW - gap * (cols - 1)) / cols, fh = (innerH - gap * (rows - 1)) / rows;
   const zf = D / 2 + 0.25;
+  const slot = finish('paint:#1b1612');
+  if (fronts === 'sliding') {
+    // overlapping panels on two tracks, each with a routed pull at its leading edge
+    const pw = innerW / cols + 0.8;
+    for (let c = 0; c < cols; c++) {
+      const x = -innerW / 2 + (innerW / cols) * (c + 0.5);
+      const zz = zf + (c % 2 ? 0 : 0.55);
+      soft(g, Math.min(pw, innerW - 0.2), innerH, 0.6, 0.15, frontMat, x, y0 + wall + innerH / 2, zz);
+      const edge = c < cols / 2 ? pw / 2 - 2 : -pw / 2 + 2;
+      if (handles !== 'none') box(g, 0.6, clamp(innerH * 0.3, 3, 9), 0.2, handles === 'finger' || handles === 'bar' ? slot : handleMat, x + edge, y0 + wall + innerH * 0.55, zz + 0.32);
+    }
+    return g;
+  }
   for (let c = 0; c < cols; c++) {
-    for (let r = 0; r < rows; r++) {
+    // mixed: doors at both ends run the full height, drawers fill the columns between
+    const fullDoor = fronts === 'mixed' && cols >= 3 && (c === 0 || c === cols - 1);
+    for (let r = 0; r < (fullDoor ? 1 : rows); r++) {
       const x = -innerW / 2 + fw / 2 + c * (fw + gap);
-      const y = y0 + wall + fh / 2 + r * (fh + gap);
-      soft(g, fw, fh, 0.7, 0.18, frontMat, x, y, zf);
+      const ch = fullDoor ? innerH : fh;
+      const y = fullDoor ? y0 + wall + innerH / 2 : y0 + wall + fh / 2 + r * (fh + gap);
+      soft(g, fw, ch, 0.7, 0.18, frontMat, x, y, zf);
+      if (fronts === 'slats') {
+        const n = Math.max(3, Math.round(fw / 1.7));
+        for (let k = 0; k < n; k++) box(g, (fw - 1.4) / n - 0.35, ch - 1.4, 0.45, frontMat, x - fw / 2 + 0.7 + ((fw - 1.4) * (k + 0.5)) / n, y, zf + 0.5);
+      }
       if (handles === 'none') continue;
-      const doors = fronts === 'doors';
+      const doors = fronts === 'doors' || fronts === 'slats' || fullDoor;
+      if (handles === 'finger' || handles === 'tab') {
+        // a pull along the top edge of a drawer, or down the meeting edge of a door
+        const mat = handles === 'finger' ? slot : handleMat;
+        const meet = cols === 1 ? 0 : c < cols / 2 ? 1 : -1;
+        if (doors && meet) box(g, handles === 'finger' ? 0.55 : 0.35, clamp(ch * 0.28, 3, 8), handles === 'finger' ? 0.2 : 0.9, mat, x + meet * (fw / 2 - 0.9), y + ch * 0.12, zf + (handles === 'finger' ? 0.3 : 0.75));
+        else box(g, clamp(fw * 0.32, 3, 8), handles === 'finger' ? 0.55 : 0.35, handles === 'finger' ? 0.2 : 0.9, mat, x, y + ch / 2 - (handles === 'finger' ? 0.9 : 0.4), zf + (handles === 'finger' ? 0.3 : 0.75));
+        continue;
+      }
       // door pulls sit at the meeting edge of a pair; drawer pulls are centered
       const hx = doors ? x + (c % 2 === 0 && cols > 1 ? fw / 2 - 1.6 : -fw / 2 + 1.6) * (cols > 1 ? 1 : -1) : x;
-      const hy = doors ? clamp(y, y0 + 12, y0 + bodyH - 6) : y + (rows === 1 ? 0 : fh * 0.18);
+      const hy = doors ? clamp(y, y0 + 12, y0 + bodyH - 6) : y + (rows === 1 ? 0 : ch * 0.18);
       if (handles === 'knob') {
         const k = new T.Mesh(new T.SphereGeometry(0.6, 12, 8), handleMat);
         k.position.set(hx, hy, zf + 0.75);
         g.add(k);
       } else if (doors) {
-        box(g, 0.45, clamp(fh * 0.2, 3, 8), 0.45, handleMat, hx, hy, zf + 0.6);
+        box(g, 0.45, clamp(ch * 0.2, 3, 8), 0.45, handleMat, hx, hy, zf + 0.6);
       } else {
         box(g, clamp(fw * 0.3, 3, 8), 0.45, 0.45, handleMat, hx, hy, zf + 0.6);
       }

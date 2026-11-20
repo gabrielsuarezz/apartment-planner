@@ -24,7 +24,9 @@ function printed(key, w, h, draw, roughness = 0.95) {
 
 /*
   Rug. Lies flat, half an inch thick.
-  params: shape (rect | round), pattern (solid | border | stripe | grid | medallion).
+  params: shape (rect | round), pattern (solid | border | stripe | grid | medallion | diamond |
+          atomic | scallop). The last three are mid-century: a diamond lattice, scattered
+          starbursts, and rows of overlapping arcs.
   finishes: body, accent.
 */
 export function rug(spec) {
@@ -55,6 +57,49 @@ export function rug(spec) {
       const step = w / 8;
       for (let x = step / 2; x < w; x += step) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, h); c.stroke(); }
       for (let y = step / 2; y < h; y += step) { c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); }
+    } else if (pattern === 'diamond') {
+      const n = 6, dw = w / n, dh = dw * 1.4;
+      c.globalAlpha = 0.85;
+      for (let y = -dh; y < h + dh; y += dh) {
+        for (let k = 0; k <= n; k++) {
+          const x = k * dw + ((Math.round(y / dh) % 2) ? dw / 2 : 0);
+          c.beginPath();
+          c.moveTo(x, y - dh * 0.42); c.lineTo(x + dw * 0.3, y); c.lineTo(x, y + dh * 0.42); c.lineTo(x - dw * 0.3, y);
+          c.closePath();
+          if ((k + Math.round(y / dh)) % 3 === 0) c.fill(); else { c.lineWidth = w * 0.004; c.stroke(); }
+        }
+      }
+      c.globalAlpha = 1;
+      c.lineWidth = w * 0.014;
+      c.strokeRect(w * 0.04, w * 0.04, w - w * 0.08, h - w * 0.08);
+    } else if (pattern === 'atomic') {
+      // starbursts and boomerangs scattered over the field
+      c.lineWidth = w * 0.004;
+      for (let i = 0; i < Math.round(14 * (h / w) + 8); i++) {
+        const x = r() * w, y = r() * h, s = w * (0.03 + r() * 0.04);
+        if (r() > 0.45) {
+          for (let k = 0; k < 8; k++) {
+            const a = (k / 8) * Math.PI * 2 + r() * 0.2;
+            c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * s * (k % 2 ? 0.6 : 1), y + Math.sin(a) * s * (k % 2 ? 0.6 : 1)); c.stroke();
+          }
+          c.beginPath(); c.arc(x, y, s * 0.12, 0, Math.PI * 2); c.fill();
+        } else {
+          c.save(); c.translate(x, y); c.rotate(r() * Math.PI * 2);
+          c.globalAlpha = 0.7;
+          c.beginPath(); c.moveTo(-s, 0); c.quadraticCurveTo(0, -s * 0.9, s, 0); c.quadraticCurveTo(0, -s * 0.35, -s, 0); c.fill();
+          c.restore(); c.globalAlpha = 1;
+        }
+      }
+    } else if (pattern === 'scallop') {
+      const n = 7, rr = w / n / 2;
+      c.lineWidth = w * 0.006;
+      for (let row = 0, y = rr; y < h + rr; row++, y += rr * 1.1) {
+        for (let k = -1; k <= n; k++) {
+          const x = k * rr * 2 + (row % 2 ? rr : 0) + rr;
+          c.beginPath(); c.arc(x, y, rr * 0.95, Math.PI, 0); c.stroke();
+          c.beginPath(); c.arc(x, y, rr * 0.55, Math.PI, 0); c.stroke();
+        }
+      }
     } else if (pattern === 'medallion') {
       c.lineWidth = w * 0.012;
       c.strokeRect(w * 0.05, w * 0.05, w - w * 0.1, h - w * 0.1);
@@ -92,8 +137,10 @@ export function rug(spec) {
 }
 
 /*
-  Lamp. params: style (floor | arc | tripod | table), shade (drum | cone | globe).
-  finishes: base, shade.
+  Lamp. params: style (floor | arc | tripod | table | mushroom), shade (drum | cone | globe).
+  A mushroom lamp is a table lamp with a domed shade on a slim stem; its shade is often glass
+  or glazed ceramic.
+  finishes: base, shade, and stem for an arc lamp (it follows a metal shade, or is black).
 */
 export function lamp(spec) {
   const g = new T.Group();
@@ -123,7 +170,21 @@ export function lamp(spec) {
     g.add(glow);
   }
 
-  if (style === 'table') {
+  if (style === 'mushroom') {
+    const sh = clamp(H * 0.38, 5, 14);
+    const base = part(spec, 'base', 'metal:brass');
+    cyl(g, r * 0.42, r * 0.48, 0.9, base, 0, 0, 0, 32);
+    cyl(g, 0.45, 0.6, H - sh * 0.5, base, 0, 0.9, 0, 14);
+    const prof = [[r, 0], [r * 0.98, sh * 0.15], [r * 0.85, sh * 0.5], [r * 0.55, sh * 0.85], [r * 0.15, sh], [0.01, sh]];
+    const dome = new T.Mesh(new T.LatheGeometry(new T.SplineCurve(prof.map(([x, y]) => new T.Vector2(x, y))).getSpacedPoints(30), 48), shadeMat);
+    dome.position.y = H - sh;
+    g.add(dome);
+    const inside = new T.Mesh(new T.CircleGeometry(r * 0.96, 40), bulb);
+    inside.rotation.x = Math.PI / 2;
+    inside.position.y = H - sh + 0.15;
+    inside.userData.noShadow = true;
+    g.add(inside);
+  } else if (style === 'table') {
     const sh = clamp(H * 0.38, 5, 14);
     cyl(g, r * 0.34, r * 0.5, H - sh - 1, part(spec, 'base', 'ceramic:#e9e4da'), 0, 0, 0, 28);
     cyl(g, 0.35, 0.35, 2.5, metal, 0, H - sh - 1.5, 0, 8);
@@ -137,7 +198,10 @@ export function lamp(spec) {
       V(x0, 1.4, 0), V(x0, H * 0.5, 0), V(x0 + span * 0.14, H * 0.86, 0),
       V(x0 + span * 0.48, H - 0.5, 0), V(x0 + span * 0.82, H * 0.96, 0), V(x1, H * 0.87, 0)
     ];
-    g.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 48, 0.45, 8, false), metal));
+    // the stem matches a metal shade, or is black; the base finish is the heavy foot
+    const shadeDesc = (spec.finish && spec.finish.shade) || '';
+    const stem = part(spec, 'stem', shadeDesc.startsWith('metal:') ? shadeDesc : 'metal:black');
+    g.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 48, 0.45, 8, false), stem));
     shade(x1, H * 0.87, 0, sr, sh);
   } else if (style === 'tripod') {
     const sh = clamp(H * 0.2, 8, 14), top = H - sh;
@@ -226,7 +290,9 @@ export function plant(spec) {
 
 /*
   Framed wall art. spec.elev is the height of its center.
-  params: frame (thin | wide | none), mat (white border inside the frame), style (abstract | lines | landscape).
+  params: frame (thin | wide | none), mat (white border inside the frame),
+          style (abstract | lines | landscape | shapes). 'shapes' is a mid-century composition of
+          circles, half moons and bars.
   finishes: frame; finishes.a / b / c are the picture's colors.
 */
 export function art(spec) {
@@ -266,6 +332,20 @@ export function art(spec) {
       c.lineTo(w, h);
       c.lineTo(0, h);
       c.fill();
+    } else if (style === 'shapes') {
+      const S = Math.min(w, h);
+      c.fillStyle = cols[1];
+      c.beginPath(); c.arc(w * (0.3 + r() * 0.15), h * (0.3 + r() * 0.15), S * 0.24, 0, Math.PI * 2); c.fill();
+      c.fillStyle = cols[2];
+      c.beginPath(); c.arc(w * (0.62 + r() * 0.1), h * 0.62, S * 0.22, Math.PI, 0); c.fill();
+      c.fillRect(w * 0.1, h * (0.78 + r() * 0.05), w * 0.55, S * 0.05);
+      c.strokeStyle = cols[1];
+      c.lineWidth = S * 0.02;
+      c.beginPath(); c.arc(w * 0.72, h * 0.3, S * 0.13, 0, Math.PI * 2); c.stroke();
+      c.globalAlpha = 0.85;
+      c.fillStyle = '#f4f1ea';
+      c.beginPath(); c.arc(w * (0.45 + r() * 0.1), h * 0.5, S * 0.07, 0, Math.PI * 2); c.fill();
+      c.globalAlpha = 1;
     } else if (style === 'lines') {
       c.strokeStyle = cols[1];
       c.lineWidth = Math.max(1.5, w * 0.008);
@@ -303,7 +383,8 @@ export function art(spec) {
 
 /*
   Mirror. On a wall (spec.elev is the center height) or leaning on the floor.
-  params: shape (rect | round | arch), lean (true for a floor mirror).
+  params: shape (rect | round | arch | sunburst), lean (true for a floor mirror).
+  A sunburst is a small round mirror ringed with metal rays, the overall size taken to the ray tips.
 */
 export function mirror(spec) {
   const g = new T.Group();
@@ -315,7 +396,26 @@ export function mirror(spec) {
   const glass = finish('mirror');
   const inner = new T.Group();
   const fw = clamp(Math.min(W, H) * 0.035, 0.6, 1.6);
-  if (shape === 'round') {
+  if (shape === 'sunburst') {
+    const R = Math.min(W, H) / 2, r = R * 0.36;
+    const ring = new T.Mesh(new T.CylinderGeometry(r, r, 1, 48), frame);
+    ring.rotation.x = Math.PI / 2;
+    inner.add(ring);
+    const m = new T.Mesh(new T.CircleGeometry(r - fw, 48), glass);
+    m.position.z = 0.52;
+    inner.add(m);
+    const n = 32;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const len = k % 2 ? R * 0.78 : R - 0.5;
+      rod(inner, V(Math.cos(a) * r, Math.sin(a) * r, 0), V(Math.cos(a) * len, Math.sin(a) * len, 0), 0.32, k % 2 ? 0.18 : 0.12, frame, 6);
+      if (!(k % 2)) {
+        const tip = new T.Mesh(new T.SphereGeometry(0.45, 8, 6), frame);
+        tip.position.set(Math.cos(a) * len, Math.sin(a) * len, 0);
+        inner.add(tip);
+      }
+    }
+  } else if (shape === 'round') {
     const r = Math.min(W, H) / 2;
     const ring = new T.Mesh(new T.CylinderGeometry(r, r, 0.8, 64), frame);
     ring.rotation.x = Math.PI / 2;

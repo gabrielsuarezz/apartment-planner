@@ -36,7 +36,7 @@ export function lampGlow(spec: Spec): { along: number; up: number } | null {
     const sr = Math.min(8, spec.d / 2);
     return { along: spec.w / 2 - sr, up: H * 0.87 - 7 * 0.55 };
   }
-  const shade = style === 'table' ? clamp(H * 0.38, 5, 14) : style === 'tripod' ? clamp(H * 0.2, 8, 14) : clamp(H * 0.17, 8, 13);
+  const shade = style === 'table' || style === 'mushroom' ? clamp(H * 0.38, 5, 14) : style === 'tripod' ? clamp(H * 0.2, 8, 14) : clamp(H * 0.17, 8, 13);
   return { along: 0, up: H - shade * 0.55 };
 }
 
