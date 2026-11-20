@@ -1,4 +1,5 @@
 /* Catalog resolution: turns a placed piece into the exact spec its model is built from. */
+import { canRecolor, cleanColors } from './colors';
 import type { CatalogItem, Entry, ItemGroup, ItemOverride, Placement, Spec } from './types';
 
 export type Catalog = Record<string, CatalogItem>;
@@ -136,7 +137,7 @@ export function mergeCatalog(shipped: CatalogItem[], own: CatalogItem[], overrid
  * for one placed piece. A piece with a `heightRange` (a sit-to-stand desk) uses its height
  * setting as its height.
  */
-export function specFor(entry: Pick<Entry, 'item' | 'size' | 'elev' | 'variant'>, catalog: Catalog): Spec {
+export function specFor(entry: Pick<Entry, 'item' | 'size' | 'elev' | 'variant' | 'colors'>, catalog: Catalog): Spec {
   const s = catalog[entry.item] || missingItem(entry.item);
   let out: Spec = s;
   if (s.sizes) {
@@ -146,6 +147,10 @@ export function specFor(entry: Pick<Entry, 'item' | 'size' | 'elev' | 'variant'>
   if (s.variants && s.variants.length) {
     const v = s.variants.find((x) => x.id === entry.variant) || s.variants[0];
     out = Object.assign({}, out, { variant: v.id, finish: { ...(s.finish || {}), ...v.finish } }) as Spec;
+  }
+  if (entry.colors && canRecolor(s)) {
+    const colors = cleanColors(entry.colors);
+    if (colors) out = Object.assign({}, out, { colors, finish: { ...(out.finish || {}), ...colors } }) as Spec;
   }
   if (s.defaultElev != null) {
     const elev = entry.elev != null ? entry.elev : s.defaultElev;
@@ -168,7 +173,7 @@ export function displayName(spec: Spec): string {
 
 /** A signature that changes whenever the 3D model for a piece must be rebuilt. */
 export function buildKey(spec: Spec): string {
-  return [spec.id, spec.size ?? '', spec.elev ?? '', spec.variant ?? '', spec.w, spec.d, spec.h, spec.rev ?? 0].join('|');
+  return [spec.id, spec.size ?? '', spec.elev ?? '', spec.variant ?? '', spec.w, spec.d, spec.h, spec.rev ?? 0, spec.colors ? JSON.stringify(spec.colors) : ''].join('|');
 }
 
 /** Lowercase text a search box matches against. */

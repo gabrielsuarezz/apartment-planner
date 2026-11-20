@@ -8,13 +8,14 @@ import { boxToObb, closestOnSegment, corners, frontOf, insidePolygon, overlaps, 
 import type { Collider } from './layout';
 import { entryObb, footprint, obstacles, planSurfaces, snapToWall, supportOf, surfaces, wrapRot } from './layout';
 import { roomAt } from './plan';
-import type { Entry, Facing, Plan, Room, RoomType } from './types';
+import type { Entry, Facing, FinishMap, Plan, Room, RoomType } from './types';
 import { fmt, uid } from './units';
 
 export interface PresetPiece {
   item: string;
   size?: string | number;
   variant?: string;
+  colors?: FinishMap;
   elev?: number;
   /** footprint center, feet from the middle of the frame */
   x: number;
@@ -96,6 +97,7 @@ function piecesOf(chosen: Entry[], plan: Plan, catalog: Catalog, cx: number, cy:
     const p: PresetPiece = { item: e.item, x: round(e.x - cx), y: round(e.y - cy), rot: e.rot };
     if (e.size != null) p.size = e.size;
     if (e.variant != null) p.variant = e.variant;
+    if (e.colors) p.colors = { ...e.colors };
     if (e.elev != null) p.elev = e.elev;
     const where = placementOf(specFor(e, catalog));
     if (where === 'surface') {
@@ -225,6 +227,7 @@ function layOut(preset: RoomPreset, keep: number[], turn: number, target: RoomBo
     const e: Entry = { uid: ids[k], item: p.item, x, y, rot: wrapRot(p.rot + turn) };
     if (p.size != null) e.size = p.size;
     if (p.variant != null) e.variant = p.variant;
+    if (p.colors) e.colors = { ...p.colors };
     if (p.elev != null) e.elev = p.elev;
     return e;
   });

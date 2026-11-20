@@ -154,7 +154,7 @@ test('recolor and resize a stand-in from its card', async ({ page }) => {
   expect(sofa).toBeDefined();
   await expect(page.locator('#item-card .ic-trust')).toHaveText('Typical size');
 
-  await page.locator('#item-card').getByRole('button', { name: 'Navy' }).click();
+  await page.locator('#item-card .ic-swatches').getByRole('button', { name: 'Navy' }).click();
   expect((await entries(page)).find((e) => e.uid === sofa.uid)).toMatchObject({ variant: 'navy' });
 
   await page.getByRole('button', { name: 'Change size' }).click();

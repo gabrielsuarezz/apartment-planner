@@ -284,3 +284,26 @@ test('the sound switch remembers its setting', async ({ page }) => {
   await page.waitForFunction(() => !!(window as any).__planner);
   await expect(page.locator('#sound-btn')).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('recolor the parts of a piece from the card, undo it, and put it back', async ({ page }) => {
+  const problems = await open(page, 'fresh=1&view=plan&tray=0');
+  const sofa = (await entries(page)).find((e) => e.item === 'offerup-curved-boucle-sofa')!;
+  await select(page, sofa.uid);
+  // the real sofa is a hand-built model with its own finish, so it has no custom colors
+  await expect(page.locator('.ic-colors')).toHaveCount(0);
+  await page.locator('#swap-select').selectOption('basic-sofa-3');
+  const colors = page.locator('.ic-colors');
+  await expect(colors).toHaveAttribute('open', '');
+
+  await colors.getByRole('group', { name: 'Upholstery' }).getByRole('button', { name: 'Mustard' }).click();
+  await colors.getByRole('group', { name: 'Upholstery' }).getByLabel('Upholstery material').selectOption('velvet');
+  await colors.getByRole('group', { name: 'Legs' }).getByRole('button', { name: 'Rosewood' }).click();
+  expect((await entry(page, sofa.uid)).colors).toEqual({ body: 'fabric:#c9952e:velvet', legs: 'wood:rosewood' });
+  await expect(colors.getByRole('group', { name: 'Legs' }).locator('.cp-name')).toHaveText('Rosewood');
+
+  await page.keyboard.press('Control+z');
+  expect((await entry(page, sofa.uid)).colors).toEqual({ body: 'fabric:#c9952e:velvet' });
+  await page.locator('#colors-reset').click();
+  expect((await entry(page, sofa.uid)).colors).toBeUndefined();
+  expect(problems).toEqual([]);
+});

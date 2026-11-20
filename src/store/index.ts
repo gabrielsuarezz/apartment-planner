@@ -506,11 +506,56 @@ export const actions = {
   /** Switch a placed piece to another of its item's color variants. */
   setVariant(id: string, variant: string): void {
     const s = getState();
+    // a preset color replaces any color picked by hand for the same parts, so the click shows
+    const pick = (e: Entry): Entry => {
+      const next: Entry = { ...e, variant };
+      const sets = s.items[e.item]?.variants?.find((v) => v.id === variant)?.finish || {};
+      if (e.colors) {
+        const kept = Object.fromEntries(Object.entries(e.colors).filter(([k]) => !(k in sets)));
+        if (Object.keys(kept).length) next.colors = kept;
+        else delete next.colors;
+      }
+      return next;
+    };
     if (s.placing && s.placing.uid === id) {
-      set({ placing: { ...s.placing, variant } });
+      set({ placing: pick(s.placing) });
       return;
     }
-    commit(currentEntries(s).map((e) => (e.uid === id ? { ...e, variant } : e)));
+    commit(currentEntries(s).map((e) => (e.uid === id ? pick(e) : e)));
+  },
+
+  /**
+   * Recolor one part of a placed piece (a finish description such as "fabric:#c9952e:velvet"),
+   * or put the part back to the item's own color with null. Dragging a color picker collapses
+   * into one undo step.
+   */
+  setColor(id: string, part: string, desc: string | null): void {
+    const s = getState();
+    const paint = (e: Entry): Entry => {
+      const colors = { ...(e.colors || {}) };
+      if (desc == null) delete colors[part];
+      else colors[part] = desc;
+      const next = { ...e };
+      if (Object.keys(colors).length) next.colors = colors;
+      else delete next.colors;
+      return next;
+    };
+    if (s.placing && s.placing.uid === id) {
+      set({ placing: paint(s.placing) });
+      return;
+    }
+    commit(currentEntries(s).map((e) => (e.uid === id ? paint(e) : e)), { coalesce: `color:${id}:${part}` });
+  },
+
+  /** Put every part of a placed piece back to the item's own colors. */
+  clearColors(id: string): void {
+    const s = getState();
+    const plain = (e: Entry): Entry => { const { colors: _drop, ...rest } = e; return rest; };
+    if (s.placing && s.placing.uid === id) {
+      set({ placing: plain(s.placing) });
+      return;
+    }
+    commit(currentEntries(s).map((e) => (e.uid === id ? plain(e) : e)));
   },
 
   resetLayout(): void {

@@ -659,6 +659,20 @@ button:disabled { opacity: 0.4; cursor: default; }
 .swatch { width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line); padding: 0; box-shadow: inset 0 0 0 2px var(--panel); }
 .swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
 .swatch:hover { transform: scale(1.08); }
+.ic-colors { border-top: 1px solid var(--line); padding-top: 8px; }
+.ic-colors > summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+.ic-colors[open] > summary { margin-bottom: 6px; }
+.cp-tag { font-size: 11px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 7px; }
+.cp-part { margin: 6px 0 9px; }
+.cp-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.cp-label { font-size: 12px; font-weight: 600; }
+.cp-name { font-size: 12px; color: var(--muted); }
+.cp-reset { margin-left: auto; font-size: 11.5px; }
+.cp-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.cp-chip { width: 20px; height: 20px; }
+.cp-any { width: 30px; height: 22px; padding: 0 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: pointer; }
+.cp-chips select { font-size: 12px; padding: 2px 4px; }
+.ic-colors > .link-btn { margin-top: 2px; }
 .ic-swatch-name { font-size: 12.5px; color: var(--muted); margin-left: 4px; }
 .ic-status { display: flex; align-items: center; gap: 8px; margin: 8px 0 2px; }
 .ic-status select { flex: 0 1 auto; }

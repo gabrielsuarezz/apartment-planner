@@ -2,7 +2,7 @@
    actions) and window.__planner (the 3D engine). */
 import type { Page } from '@playwright/test';
 
-export interface Entry { uid: string; item: string; x: number; y: number; rot: number; size?: string | number; variant?: string; elev?: number }
+export interface Entry { uid: string; item: string; x: number; y: number; rot: number; size?: string | number; variant?: string; elev?: number; colors?: Record<string, string> }
 
 export const entries = (page: Page): Promise<Entry[]> =>
   page.evaluate(() => {

@@ -205,6 +205,8 @@ export interface Spec extends CatalogItem {
   size?: string | number;
   elev?: number;
   variant?: string;
+  /** colors picked for this one piece, by part (see model/colors) */
+  colors?: FinishMap;
 }
 
 export interface Entry {
@@ -221,6 +223,8 @@ export interface Entry {
   elev?: number;
   /** id of the chosen color variant */
   variant?: string;
+  /** colors picked for this one piece by part, over the item's finishes and variant */
+  colors?: FinishMap;
 }
 
 export interface Layout {

@@ -113,6 +113,16 @@ inches and never depends on a plan, so every piece works in any home.
 - Photo (toolbar) hides the interface so the view can be framed. Save photo downloads a PNG
   at twice the screen's resolution, with the effects on, named after the plan, layout and
   day. Esc or Done brings the interface back.
+- Custom colors: the card of any kit-built piece (the stand-ins and the mid-century pieces)
+  has a Custom colors section, open by default for sofas, chairs, beds, tables, storage and
+  rugs. Each part (upholstery, legs, frame, top, fronts, handles, bedding, rug pattern and
+  so on) has a row of palette chips; fabric and paint parts also take any color and fabric
+  takes a weave (woven, boucle, velvet, knit, leather). Picks are saved on the placed piece
+  (`colors` on the entry, read by `specFor`), so two copies of a sofa can differ. They carry
+  over on swaps for the parts the new piece has, travel with presets, show on the shopping
+  list, and dragging a picker is one undo step. A preset swatch replaces hand-picked colors
+  on the parts it sets. Real products with hand-built models keep their own finishes. The
+  palettes and part names are in `model/colors.ts`.
 - Sound on or off from the toolbar.
 
 ## Mid-century collection

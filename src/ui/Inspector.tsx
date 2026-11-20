@@ -8,6 +8,7 @@ import type { CatalogItem, Entry, Status } from '../model/types';
 import { fmt, inches } from '../model/units';
 import { actions, currentEntries, currentPlan, selectedEntries, selectedEntry, useApp } from '../store';
 import type { AppState } from '../store';
+import { ColorPicker } from './ColorPicker';
 import { TriedPresetCard } from './Presets';
 
 const host = (url: string): string => url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
@@ -196,6 +197,8 @@ export function Inspector() {
           {variant && <span className="ic-swatch-name">{variant.name}</span>}
         </div>
       )}
+
+      <ColorPicker entry={entry} spec={s} />
 
       {s.sizes && (
         <div className="ic-size" role="group" aria-label="Size">

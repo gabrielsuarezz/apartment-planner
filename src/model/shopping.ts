@@ -1,5 +1,6 @@
 /* The shopping list: what a layout needs, how many of each, and what it comes to. Prices are
    read from each item's free-text price (its first dollar figure); stand-ins have none. */
+import { colorName, colorParts } from './colors';
 import type { Catalog } from './catalog';
 import { displayName, GROUPS, groupOf, priceNumber, specFor } from './catalog';
 import type { Entry, Status } from './types';
@@ -65,7 +66,9 @@ export function shoppingRows(entries: Entry[], catalog: Catalog): ShoppingRow[] 
       rows.set(key, row);
     }
     row.qty++;
-    const color = spec.variants && spec.variants.length > 1 ? spec.variants.find((v) => v.id === spec.variant)?.name : undefined;
+    const variantName = spec.variants && spec.variants.length > 1 ? spec.variants.find((v) => v.id === spec.variant)?.name : undefined;
+    const picked = spec.colors ? colorParts(spec, spec.colors).filter((p) => p.custom).map((p) => `${p.label.toLowerCase()} ${colorName(p.value).toLowerCase()}`) : [];
+    const color = picked.length ? [variantName, ...picked].filter(Boolean).join(', ') : variantName;
     if (color) row.colorCounts.set(color, (row.colorCounts.get(color) || 0) + 1);
   }
   const list = [...rows.values()].map(({ colorCounts, ...row }) => ({

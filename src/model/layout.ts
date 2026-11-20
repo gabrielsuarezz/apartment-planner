@@ -2,6 +2,7 @@
    Positions are plan feet (x east, y south); rotation is degrees, 0 = back toward north. */
 import type { Catalog } from './catalog';
 import { isMounted, keepsBack, placementOf, specFor, standsOnFloor, topOf } from './catalog';
+import { canRecolor, colorParts } from './colors';
 import { boundsOf, boxToObb, closestOnSegment, containsPoint, frontOf, overlaps, rotateAbout, rotFacing, segmentObb } from './geometry';
 import type { Obb } from './geometry';
 import { fixtureTops } from './plan';
@@ -257,6 +258,12 @@ export function swapped(entry: Entry, toItem: string, catalog: Catalog): Entry {
   if (entry.id) next.id = entry.id;
   if (to.sizes && to.defaultSize != null) next.size = to.defaultSize;
   if (entry.variant && to.variants?.some((v) => v.id === entry.variant)) next.variant = entry.variant;
+  // picked colors carry over for the parts the new piece has too: a mustard sofa stays mustard
+  if (entry.colors && canRecolor(to)) {
+    const parts = new Set(colorParts(specFor({ item: toItem }, catalog), undefined).map((p) => p.part));
+    const kept = Object.fromEntries(Object.entries(entry.colors).filter(([k]) => parts.has(k)));
+    if (Object.keys(kept).length) next.colors = kept;
+  }
   // a height setting carries over between pieces set the same way: two wall pieces, two
   // hanging lights or two adjustable desks (the store then keeps it within the new limits)
   const hangs = (x: CatalogItem) => placementOf(x) === 'ceiling';
