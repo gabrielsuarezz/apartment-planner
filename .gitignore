@@ -14,7 +14,7 @@ test-results/
 playwright-report/
 tests/shots/
 
-# local editor and assistant tooling
+# local editor tooling
 .claude/
 .cursor/
 .vscode/
