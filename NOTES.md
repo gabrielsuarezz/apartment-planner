@@ -4,6 +4,9 @@ A 3D planner for furnishing a home at true scale: walk through a floor plan, pla
 furniture, and compare layouts. It started with Portofino Place Apartments (West Palm
 Beach, FL), plan B1: 2 bed / 2 bath, 1,109 sq ft.
 
+Live at https://apartment-planner-plum.vercel.app/ (Vercel, deployed from the `main` branch
+of the private GitHub repo; every push to `main` redeploys).
+
 ## Running it
 
 ```
@@ -208,8 +211,9 @@ Done:
   view changes, merged static meshes); a mid-century collection of about 50 pieces; custom
   colors by part on any kit-built piece.
 
+- Deployed: https://apartment-planner-plum.vercel.app/ from GitHub `main`.
+
 Next:
-- Deploy to Vercel (needs `npx vercel login` once).
 - Stage 5: calibrate a plan from a measured length, move walls, door-swing and walkway checks.
 - Stage 6: shared saving between devices (Vercel functions, Redis for documents, Blob for
   photos, a household passcode).
@@ -221,7 +225,8 @@ Next:
 - Sofa and swivel chair dimensions are estimates until the seller measures them.
 - Real room dimensions from the leasing office would improve the B1 plan.
 - B1's compass orientation is unknown; the sun is aimed through the windows for looks.
-- Layouts are saved per device until stage 6.
+- Layouts are saved per device (in each browser) until stage 6, so the live site and the
+  local dev server do not share layouts.
 - If the graphics card drops the 3D view (a driver reset, or too many 3D tabs), a notice
   shows and the view is rebuilt when Chrome gives it back, with a Reload button if it does not.
 - Phones: the toolbar is one row that scrolls sideways, and the plan panel steps aside
