@@ -204,6 +204,10 @@ Done:
 - Stage 4: picking several pieces; room presets that carry between plans; a shopping list
   with totals and a copy; lamps that light at night; photo mode.
 
+- Since stage 4: recovery when Chrome drops the 3D view; smoother drawing (only when the
+  view changes, merged static meshes); a mid-century collection of about 50 pieces; custom
+  colors by part on any kit-built piece.
+
 Next:
 - Deploy to Vercel (needs `npx vercel login` once).
 - Stage 5: calibrate a plan from a measured length, move walls, door-swing and walkway checks.
