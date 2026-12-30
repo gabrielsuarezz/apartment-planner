@@ -1,4 +1,5 @@
 /* Plan helpers shared by the 3D builder, lighting, labels and the room list. */
+import { insidePolygon } from './geometry';
 import type { Bounds, Facing, Opening, Plan, Room, Site, Wall } from './types';
 
 /**
@@ -29,8 +30,16 @@ export function planBounds(plan: Plan): Bounds {
   return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
 }
 
-/** Clear interior size of a room: the rect runs to wall centerlines, so half a wall comes off each side. */
+/** Ceiling height over a point: the main ceiling, or a lowered one or soffit that covers it. */
+export function ceilingAt(plan: Pick<Plan, 'ceiling' | 'drops'>, x: number, y: number): number {
+  let z = plan.ceiling;
+  for (const d of plan.drops || []) if (d.z < z && insidePolygon(d.poly, x, y)) z = d.z;
+  return z;
+}
+
+/** Clear interior size of a room: as measured, or the rect to wall centerlines less half a wall each side. */
 export function roomInterior(room: Room): { w: number; d: number } {
+  if (room.size) return { w: room.size[0], d: room.size[1] };
   const trim = room.outdoor ? 0.3 : 0.45;
   return { w: room.rect[2] - room.rect[0] - trim, d: room.rect[3] - room.rect[1] - trim };
 }
@@ -73,9 +82,9 @@ export function fixtureTops(plan: Plan): { x0: number; y0: number; x1: number; y
   for (const f of plan.fixtures) {
     const box = (w: number, d: number, top: number) => out.push({ x0: f.x, y0: f.y, x1: f.x + w, y1: f.y + d, top });
     if (f.type === 'counter') box(f.w || 0, f.d || 0, f.h || 3);
-    else if (f.type === 'island' || f.type === 'dishwasher') box(f.w || 0, f.d || 0, 3);
+    else if (f.type === 'island' || f.type === 'dishwasher' || f.type === 'base' || f.type === 'peninsula') box(f.w || 0, f.d || 0, 3);
     else if (f.type === 'vanity') box(f.w || 0, f.d || 0, 2.85);
-    else if (f.type === 'washer' || f.type === 'dryer') box(2.3, 2.3, 3.1);
+    else if (f.type === 'washer' || f.type === 'dryer') box(f.w || 2.3, f.d || 2.3, f.style === 'top' ? 3 : 3.1);
   }
   return out;
 }

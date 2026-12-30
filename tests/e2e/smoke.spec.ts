@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { entries, open, screenPoint, state } from './helpers';
 
 test('every plan boots in every view without errors', async ({ page }) => {
-  for (const plan of ['portofino-b1', 'sample-1bed']) {
+  for (const plan of ['portofino-b1', 'portofino-b1-tour', 'sample-1bed']) {
     for (const view of ['overview', 'plan', 'walk']) {
       const problems = await open(page, `fresh=1&plan=${plan}&view=${view}&tray=0`);
       expect(problems, `${plan} ${view}`).toEqual([]);
@@ -174,17 +174,17 @@ test('wall art snaps to the nearest wall and faces the room', async ({ page }) =
   await page.locator('.ct-item[data-item="basic-art-small"]').click();
   await expect.poll(() => state(page, 'placing')).not.toBeNull();
 
-  // just inside the living room's east wall (centerline x = 27, face at 26.81)
+  // just inside the living room's east wall (face at x = 26.89)
   const nearEast = await screenPoint(page, 26.2, 11.5);
   await page.mouse.move(nearEast.x, nearEast.y);
   await page.mouse.click(nearEast.x, nearEast.y);
   let art = (await entries(page)).find((e) => e.item === 'basic-art-small')!;
   expect(art.rot).toBeCloseTo(-90, 1);
-  expect(art.x).toBeGreaterThan(26.7);
-  expect(art.x).toBeLessThan(26.81);
+  expect(art.x).toBeGreaterThan(26.78);
+  expect(art.x).toBeLessThan(26.89);
   await expect(page.locator('#item-card .ic-warn')).toHaveCount(0);
 
-  // drag it toward the slider wall on the north side of the room (face at y = 8.335)
+  // drag it toward the slider wall on the north side of the room (face at y = 8.195)
   const from = await screenPoint(page, art.x, art.y, 4.75);
   const to = await screenPoint(page, 25.2, 9.0);
   await page.mouse.move(from.x, from.y);
@@ -194,8 +194,8 @@ test('wall art snaps to the nearest wall and faces the room', async ({ page }) =
   await page.mouse.up();
   art = (await entries(page)).find((e) => e.item === 'basic-art-small')!;
   expect(art.rot).toBeCloseTo(0, 1);
-  expect(art.y).toBeGreaterThan(8.33);
-  expect(art.y).toBeLessThan(8.5);
+  expect(art.y).toBeGreaterThan(8.19);
+  expect(art.y).toBeLessThan(8.36);
   expect(problems).toEqual([]);
 });
 

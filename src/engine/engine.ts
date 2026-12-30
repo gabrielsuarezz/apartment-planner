@@ -263,10 +263,10 @@ export function createEngine(els: EngineEls) {
     if (key === lightsAt) return;
     lightsAt = key;
     apt.lights
-      .map(([x, y]) => [x, y, (x - player.x) ** 2 + (y - player.y) ** 2])
-      .sort((a, b) => a[2] - b[2])
+      .map(([x, y, z]) => [x, y, z, (x - player.x) ** 2 + (y - player.y) ** 2])
+      .sort((a, b) => a[3] - b[3])
       .slice(0, pointLights.length)
-      .forEach(([x, y], i) => pointLights[i].position.set(x, plan.ceiling - 0.7, y));
+      .forEach(([x, y, z], i) => pointLights[i].position.set(x, z, y));
   }
 
   const syncDoors = () => actions.setAnyDoorClosed(apt.doors.some((d) => !d.open));

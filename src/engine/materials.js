@@ -34,10 +34,11 @@ import * as T from 'three';
     }
   }
 
-  // Luxury vinyl plank, 7.25in x 48in, warm walnut like the leasing render.
+  // Luxury vinyl plank, 7.25in x 48in, the gray-brown streaked oak in the 3D tour. The boards
+  // run north to south there, so the texture is turned a quarter.
   function woodTexture() {
     const tile = 8;
-    return canvasTexture(1024, tile, (g, s) => {
+    const tex = canvasTexture(1024, tile, (g, s) => {
       const r = rng(7);
       const ppf = s / tile;
       const plankW = (7.25 / 12) * ppf;
@@ -45,48 +46,114 @@ import * as T from 'three';
       const h = s / rows;
       // Neighboring planks differ only a little, as they do in a real floor; wider steps
       // read as a checkerboard from eye height.
-      const tones = ['#5a3a26', '#62402b', '#553625', '#66442e', '#5e3d29', '#58392a'];
+      const tones = ['#a08c7c', '#a99584', '#9a8776', '#b09c8b', '#a49080', '#968376'];
       for (let row = 0; row < rows; row++) {
         let x = -r() * 4 * ppf;
         while (x < s) {
           const len = 4 * ppf;
-          const base = tones[Math.floor(r() * tones.length)];
-          g.fillStyle = base;
+          g.save();
+          g.beginPath();
+          g.rect(x, row * h, len, h);
+          g.clip();
+          g.fillStyle = tones[Math.floor(r() * tones.length)];
           g.fillRect(x, row * h, len, h);
-          for (let k = 0; k < 14; k++) {
-            g.strokeStyle = `rgba(${r() > 0.5 ? '30,18,10' : '140,100,70'},${0.08 + r() * 0.12})`;
-            g.lineWidth = 0.6 + r() * 1.6;
-            const yy = row * h + r() * h;
+          // long smoky streaks, then fine grain
+          for (let k = 0; k < 46; k++) {
+            const streak = k < 9;
+            g.strokeStyle = r() > 0.45
+              ? `rgba(58,44,34,${(streak ? 0.1 : 0.06) + r() * 0.13})`
+              : `rgba(186,170,154,${(streak ? 0.08 : 0.05) + r() * 0.12})`;
+            g.lineWidth = streak ? 3 + r() * 7 : 0.5 + r() * 1.3;
+            const yy = row * h + r() * h, x0 = x + r() * len * 0.5 - len * 0.15, l = len * (0.35 + r() * 0.75);
             g.beginPath();
-            g.moveTo(x, yy);
-            g.bezierCurveTo(x + len * 0.3, yy + (r() - 0.5) * 6, x + len * 0.7, yy + (r() - 0.5) * 6, x + len, yy);
+            g.moveTo(x0, yy);
+            g.bezierCurveTo(x0 + l * 0.3, yy + (r() - 0.5) * 7, x0 + l * 0.7, yy + (r() - 0.5) * 7, x0 + l, yy);
             g.stroke();
           }
-          g.fillStyle = 'rgba(20,12,6,0.4)';
-          g.fillRect(x, row * h, 1.5, h);
+          g.restore();
+          g.fillStyle = 'rgba(38,28,22,0.45)';
+          g.fillRect(x, row * h, 1.4, h);
           x += len;
         }
-        g.fillStyle = 'rgba(20,12,6,0.38)';
+        g.fillStyle = 'rgba(38,28,22,0.4)';
         g.fillRect(0, row * h, s, 1.2);
       }
     });
+    tex.rotation = Math.PI / 2;
+    return tex;
   }
 
   function carpetTexture() {
     return canvasTexture(512, 2, (g, s) => {
       const r = rng(11);
-      g.fillStyle = '#a29380';
+      g.fillStyle = '#c4b8ab';
       g.fillRect(0, 0, s, s);
-      speckle(g, s, r, 26000, ['#8f8170', '#b3a592', '#9a8b78', '#ab9c88'], 0.6, 1.6);
+      speckle(g, s, r, 26000, ['#ad9f92', '#d6cbbf', '#b8ab9e', '#cbbfb2', '#a09386'], 0.6, 1.7);
     });
   }
 
+  // Black, gray and white granite with grains up to an inch across.
   function graniteTexture() {
-    return canvasTexture(512, 2, (g, s) => {
+    return canvasTexture(1024, 2.5, (g, s) => {
       const r = rng(23);
-      g.fillStyle = '#6f6f6c';
+      g.fillStyle = '#8b8987';
       g.fillRect(0, 0, s, s);
-      speckle(g, s, r, 9000, ['#2b2b2a', '#4a4947', '#9b9a96', '#c9c7c2', '#5b5a57', '#e4e2dc'], 0.7, 3.2);
+      const grain = (count, colors, lo, hi) => {
+        for (let i = 0; i < count; i++) {
+          const rad = lo + r() * r() * (hi - lo), cx = r() * s, cy = r() * s, turn = r() * 6.3;
+          g.fillStyle = colors[Math.floor(r() * colors.length)];
+          // drawn on both sides of an edge it crosses, so the tile repeats without a seam
+          [[0, 0], [s, 0], [-s, 0], [0, s], [0, -s]].forEach(([ox, oy]) => {
+            const px = cx + ox, py = cy + oy;
+            if (px < -hi || py < -hi || px > s + hi || py > s + hi) return;
+            g.beginPath();
+            for (let k = 0; k < 7; k++) {
+              const a = turn + (k / 7) * Math.PI * 2, q = rad * (0.6 + ((k * 37 + i * 13) % 10) / 14);
+              g.lineTo(px + Math.cos(a) * q * 1.3, py + Math.sin(a) * q * 0.8);
+            }
+            g.fill();
+          });
+        }
+      };
+      grain(3600, ['#b9b6b4', '#cfccc9', '#aba8a6', '#dcd9d6'], 6, 34);
+      grain(3400, ['#2a2929', '#3c3a3a', '#1c1b1b', '#575452'], 2.5, 17);
+      grain(5000, ['#e8e6e3', '#cfccc9', '#242323', '#6e6b69'], 0.7, 4);
+    });
+  }
+
+  // Strips of pale aqua glass, 5/8in tall in random lengths, in white grout.
+  function glassTileTexture() {
+    return canvasTexture(1024, 2, (g, s) => {
+      const r = rng(41), rows = 40, h = s / rows;
+      g.fillStyle = '#eef2ef';
+      g.fillRect(0, 0, s, s);
+      const tones = ['#ccd9d3', '#d3dfda', '#c4d3cc', '#d8e2dd', '#bfcfc8'];
+      for (let row = 0; row < rows; row++) {
+        let x = -r() * 200;
+        while (x < s) {
+          const len = 90 + r() * 260;
+          g.fillStyle = tones[Math.floor(r() * tones.length)];
+          g.fillRect(x + 1.5, row * h + 1.5, len - 3, h - 3);
+          g.fillStyle = 'rgba(255,255,255,0.28)';
+          g.fillRect(x + 1.5, row * h + 1.5, len - 3, 4);
+          x += len;
+        }
+      }
+    });
+  }
+
+  // Beige 8in ceramic around the tubs.
+  function wallTileTexture() {
+    return canvasTexture(512, 2, (g, s) => {
+      const r = rng(17), n = 3, c = s / n;
+      g.fillStyle = '#efe9df';
+      g.fillRect(0, 0, s, s);
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        const v = Math.floor(r() * 6);
+        g.fillStyle = `rgb(${222 + v},${211 + v},${195 + v})`;
+        g.fillRect(i * c + 2, j * c + 2, c - 4, c - 4);
+      }
+      speckle(g, s, r, 1600, ['rgba(255,250,240,0.35)', 'rgba(190,176,156,0.25)'], 1, 5);
     });
   }
 
@@ -126,22 +193,31 @@ export function buildMaterials() {
           carpet: std(0xffffff, 0.98, 0, { map: carpet, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
           concrete: std(0xffffff, 0.92, 0, { map: concrete, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })
         },
-        wall: std(0xeceae4, 0.92),
+        wall: std(0xf0e9df, 0.92),
         wallExt: std(0xe2dccf, 0.95),
         cap: std(0x34383a, 0.8),
         ceiling: std(0xf3f2ee, 0.95, 0, { side: T.FrontSide }),
-        trim: std(0xf6f5f1, 0.55),
-        door: std(0xf4f2ec, 0.5),
+        trim: std(0xfaf5ec, 0.6),
+        door: std(0xf9f4ea, 0.5, 0, { vertexColors: true }),
         cabinet: std(0xf0efea, 0.55),
         cabinetGap: std(0xb9b6ae, 0.7),
+        upper: std(0xb9b2a8, 0.42),
+        glassTile: std(0xffffff, 0.12, 0.05, { map: glassTileTexture() }),
+        wallTile: std(0xffffff, 0.3, 0, { map: wallTileTexture() }),
+        sink: std(0x6d625c, 0.35, 0.6),
+        fanBlade: std(0xdedbd5, 0.5),
+        blind: std(0xf4f2ec, 0.7),
+        frameDark: std(0x5b5a58, 0.35, 0.6),
         granite: std(0xffffff, 0.28, 0.05, { map: granite }),
-        steel: std(0xc3c6c8, 0.32, 0.75),
+        steel: std(0xb5afa7, 0.36, 0.72),
+        stainless: std(0x96928d, 0.36, 0.72),
+        pull: std(0xa3a19d, 0.32, 0.7),
         darkSteel: std(0x4a4d50, 0.35, 0.7),
         blackGlass: std(0x101214, 0.15, 0.3),
         porcelain: std(0xfbfbf8, 0.18),
         basin: std(0xe8ebea, 0.12),
-        chrome: std(0xdfe3e6, 0.15, 1.0),
-        mirror: std(0xc9d6dc, 0.04, 1.0),
+        chrome: std(0xd6cfc6, 0.2, 0.9),
+        mirror: std(0xcfcfca, 0.1, 0.35),
         glass: new T.MeshStandardMaterial({ color: 0xbfdbe4, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.22, depthWrite: false }),
         frame: std(0xeeeeea, 0.45),
         rail: std(0x23272a, 0.5, 0.6),

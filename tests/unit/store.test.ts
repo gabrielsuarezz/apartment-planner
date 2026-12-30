@@ -321,7 +321,7 @@ describe('swapping a piece', () => {
     actions.setElev(200);
     actions.swapSelected('basic-art-large');
     art = byUid('art');
-    expect(art.elev! + 48 / 2).toBeLessThanOrEqual(9 * 12 - 6);
+    expect(art.elev! + 48 / 2).toBeLessThanOrEqual(currentPlan().ceiling * 12 - 6);
   });
   it('keeps a swapped hanging light below the ceiling and its height when it fits', () => {
     actions.addEntry({ uid: 'lamp', item: 'basic-pendant-dome', x: 13, y: 29, rot: 0 }, false);

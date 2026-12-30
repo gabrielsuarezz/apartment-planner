@@ -6,7 +6,7 @@ import { BUILTIN_ITEMS, BUILTIN_PLANS, STARTING_LAYOUTS } from '../data';
 import type { Catalog } from '../model/catalog';
 import { mergeCatalog, ownItemId, specFor, swapOptions } from '../model/catalog';
 import { rotateAbout } from '../model/geometry';
-import { carried, cloneEntries, elevated, footprint, newLayout, planSurfaces, ridersOf, rotated, seedEntries, swapped, wrapRot } from '../model/layout';
+import { carried, cloneEntries, elevated, footprint, newLayout, planSurfaces, rehung, ridersOf, rotated, seedEntries, swapped, wrapRot } from '../model/layout';
 import type { Collider } from '../model/layout';
 import { fitPreset, presetFromEntries, presetFromRoom, roomEntries, scoreFit, shiftedEntries } from '../model/rooms';
 import type { FitReport, PresetFit, RoomPreset } from '../model/rooms';
@@ -898,13 +898,18 @@ let saving = false;
 export async function initStore(): Promise<void> {
   const saved = fresh ? null : await loadLibrary();
   if (saved) {
+    const items = mergeCatalog(BUILTIN_ITEMS, saved.ownItems, saved.overrides);
+    const plans = getState().plans;
     set({
-      layouts: saved.layouts,
+      layouts: Object.fromEntries(Object.entries(saved.layouts).map(([id, l]) => {
+        const entries = plans[l.planId] ? rehung(l.entries, items, plans[l.planId]) : l.entries;
+        return [id, entries === l.entries ? l : { ...l, entries }];
+      })),
       seeded: saved.seeded,
       ownItems: saved.ownItems,
       overrides: saved.overrides,
       presets: saved.presets,
-      items: mergeCatalog(BUILTIN_ITEMS, saved.ownItems, saved.overrides)
+      items
     });
   }
   ensureLayout();

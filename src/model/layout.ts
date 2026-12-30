@@ -5,7 +5,7 @@ import { isMounted, keepsBack, placementOf, specFor, standsOnFloor, topOf } from
 import { canRecolor, colorParts } from './colors';
 import { boundsOf, boxToObb, closestOnSegment, containsPoint, frontOf, overlaps, rotateAbout, rotFacing, segmentObb } from './geometry';
 import type { Obb } from './geometry';
-import { fixtureTops } from './plan';
+import { ceilingAt, fixtureTops } from './plan';
 import type { CatalogItem, Entry, Layout, Plan, SeedEntry } from './types';
 import { uid } from './units';
 
@@ -280,14 +280,44 @@ export function swapped(entry: Entry, toItem: string, catalog: Catalog): Entry {
 }
 
 /**
+ * Entries with everything that hangs on a wall flush against it again. When a plan's walls are
+ * corrected, a saved TV or picture can end up inside the wall or a little off it; anything
+ * within a few inches of the face it hung on is moved back to that face. Returns the same
+ * array when nothing needed to move.
+ */
+export function rehung(entries: Entry[], catalog: Catalog, plan: Pick<Plan, 'walls'>): Entry[] {
+  let changed = false;
+  const out = entries.map((e) => {
+    if (!catalog[e.item]) return e;
+    const s = specFor(e, catalog);
+    if (!isMounted(s)) return e;
+    const [fx, fy] = frontOf(e.rot), half = s.d / 24;
+    let best = Infinity;
+    for (const w of plan.walls) {
+      const dx = w.b[0] - w.a[0], dy = w.b[1] - w.a[1], len = Math.hypot(dx, dy);
+      if (Math.abs(dx * fx + dy * fy) > 0.02 * len) continue;
+      const along = ((e.x - w.a[0]) * dx + (e.y - w.a[1]) * dy) / len;
+      if (along < 0 || along > len) continue;
+      // how far to move outward to put the back of the piece on the wall's face
+      const shift = w.t / 2 - ((e.x - w.a[0]) * fx + (e.y - w.a[1]) * fy - half);
+      if (shift > -0.3 && shift < w.t && Math.abs(shift) < Math.abs(best)) best = shift;
+    }
+    if (best === Infinity || Math.abs(best) < 0.03) return e;
+    changed = true;
+    return { ...e, x: e.x + fx * best, y: e.y + fy * best };
+  });
+  return changed ? out : entries;
+}
+
+/**
  * Height setting after a raise or lower, clamped to what the piece and the ceiling allow.
  * The setting is the desktop height for an adjustable desk, the center for a wall piece, and
  * the bottom of the fixture for a hanging light. All in inches.
  */
-export function elevated(entry: Entry, catalog: Catalog, plan: Pick<Plan, 'ceiling'>, delta: number): number | null {
+export function elevated(entry: Entry, catalog: Catalog, plan: Pick<Plan, 'ceiling' | 'drops'>, delta: number): number | null {
   const s = specFor(entry, catalog);
   if (s.elev == null) return null;
-  const ceiling = plan.ceiling * 12;
+  const ceiling = ceilingAt(plan, entry.x, entry.y) * 12;
   if (s.heightRange) return Math.max(s.heightRange[0], Math.min(s.heightRange[1], s.elev + delta));
   if (isMounted(s)) return Math.max(s.h / 2 + 6, Math.min(ceiling - s.h / 2 - 6, s.elev + delta));
   // a light too long for the room still hangs from the ceiling, so the ceiling limit wins

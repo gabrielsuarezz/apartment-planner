@@ -2,66 +2,39 @@
    Plan feet map to world units 1:1: plan x -> world x, plan y -> world z, height -> world y. */
 import * as T from 'three';
 import { closestOnSegment, insidePolygon } from '../model/geometry';
-import { openingSpan, resolveSite } from '../model/plan';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { ceilingAt, openingSpan, resolveSite } from '../model/plan';
+import { buildBuiltin } from './builtins';
 import { mergeStatic } from './merge';
+import { boxRect, cyl, FACING, frontPanel, mesh, shapeFrom } from './shapes';
 
-  const FACING = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
   const OPEN_ANGLE = (82 * Math.PI) / 180;
 
-  function mesh(geo, mat, cast = true, receive = true) {
-    const m = new T.Mesh(geo, mat);
-    m.castShadow = cast;
-    m.receiveShadow = receive;
-    return m;
-  }
-
-  // Box UVs in feet, so tiled textures (granite) keep their true scale on any size of box.
-  function feetUV(geo, w, h, d) {
-    const uv = geo.attributes.uv;
-    const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
-    for (let i = 0; i < uv.count; i++) {
-      const [su, sv] = dims[Math.floor(i / 4)];
-      uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
-    }
+  /* A six-panel door leaf (three panels on the narrow leaf of a folding door), centered on its
+     width, standing on the floor and cut off at height `cut`. */
+  function doorLeaf(w, h, cut) {
+    const parts = [];
+    const add = (a, b, z0, z1, t) => {
+      const top = Math.min(z1, cut);
+      if (b - a <= 0.001 || top - z0 <= 0.001) return;
+      const g = new T.BoxGeometry(b - a, top - z0, t);
+      g.translate((a + b) / 2, (z0 + top) / 2, 0);
+      // the recessed core is a shade darker, as the shadowed grooves of a molded door are
+      g.setAttribute('color', new T.Float32BufferAttribute(new Array(g.attributes.position.count * 3).fill(t < 0.1 ? 0.9 : 1), 3));
+      parts.push(g);
+    };
+    const hw = w / 2, stile = Math.min(0.36, w * 0.17), cols = w > 1.7 ? 2 : 1, muntin = 0.3;
+    const rails = [[0, 0.7], [2.62, 3.25], [h - 1.72, h - 1.36], [h - 0.38, h]];
+    add(-hw, hw, 0, h, 0.07);
+    add(-hw, -hw + stile, 0, h, 0.13);
+    add(hw - stile, hw, 0, h, 0.13);
+    if (cols === 2) add(-muntin / 2, muntin / 2, 0, h, 0.128);
+    rails.forEach(([a, b]) => add(-hw + stile, hw - stile, a, b, 0.126));
+    const spans = cols === 2 ? [[-hw + stile, -muntin / 2], [muntin / 2, hw - stile]] : [[-hw + stile, hw - stile]];
+    for (let i = 0; i < 3; i++) spans.forEach(([a, b]) => add(a + 0.12, b - 0.12, rails[i][1] + 0.12, rails[i + 1][0] - 0.12, 0.108));
+    const geo = mergeGeometries(parts, false);
+    parts.forEach((g) => g.dispose());
     return geo;
-  }
-
-  function boxRect(parent, x0, y0, x1, y1, z0, z1, mat, cast = true) {
-    const w = Math.abs(x1 - x0), d = Math.abs(y1 - y0), h = z1 - z0;
-    if (w <= 0.001 || d <= 0.001 || h <= 0.001) return null;
-    const geo = new T.BoxGeometry(w, h, d);
-    if (mat && mat.map && mat.map.repeat.x !== 1) feetUV(geo, w, h, d);
-    const m = mesh(geo, mat, cast);
-    m.position.set((x0 + x1) / 2, (z0 + z1) / 2, (y0 + y1) / 2);
-    parent.add(m);
-    return m;
-  }
-
-  function cyl(parent, r, h, x, y, z0, mat, seg = 32, sx = 1, sz = 1) {
-    const m = mesh(new T.CylinderGeometry(r, r, h, seg), mat);
-    m.scale.set(sx, 1, sz);
-    m.position.set(x, z0 + h / 2, y);
-    parent.add(m);
-    return m;
-  }
-
-  function shapeFrom(points, flipY) {
-    const s = new T.Shape();
-    points.forEach((p, i) => (i ? s.lineTo(p[0], flipY ? -p[1] : p[1]) : s.moveTo(p[0], flipY ? -p[1] : p[1])));
-    return s;
-  }
-
-  // Face helper: a thin panel on the front face of a rect, positioned by fractions along the face.
-  function frontPanel(parent, r, facing, f0, f1, z0, z1, mat, proud = 0.02, depth = 0.03) {
-    const [x0, y0, x1, y1] = r;
-    if (facing === 'n' || facing === 's') {
-      const ax = x0 + (x1 - x0) * f0, bx = x0 + (x1 - x0) * f1;
-      const y = facing === 'n' ? y0 - proud : y1 + proud;
-      return boxRect(parent, ax, y - depth / 2, bx, y + depth / 2, z0, z1, mat, false);
-    }
-    const ay = y0 + (y1 - y0) * f0, by = y0 + (y1 - y0) * f1;
-    const x = facing === 'w' ? x0 - proud : x1 + proud;
-    return boxRect(parent, x - depth / 2, ay, x + depth / 2, by, z0, z1, mat, false);
   }
 
   export function buildApartment(plan, M, opts = {}) {
@@ -126,12 +99,73 @@ import { mergeStatic } from './merge';
         return Object.assign({}, o, { s0, s1 });
       }).sort((p, q) => p.s0 - q.s0);
 
+      // The outward side of an exterior wall is the one that is not over the floor. A wall with
+      // indoors on both sides, or on neither (a balcony screen), has no outward side.
+      const mid = at(len / 2);
+      const indoors = (side) => {
+        const p = at(len / 2, side * (t / 2 + 0.6));
+        return insidePolygon(plan.outline, p[0], p[1]);
+      };
+      const front = indoors(1), back = indoors(-1);
+      // which way along the wall's normal the room is, for blinds: +1, -1, or 0 for an inside wall
+      const inward = front === back ? 0 : front ? 1 : -1;
+
+      // Walls run half a thickness past their ends so square corners close up. Where two meet at
+      // an angle, the end stops where their outer faces cross, or a corner would stick out.
+      const past = (p, other) => {
+        for (const v of plan.walls) {
+          if (v === w) continue;
+          for (const [q, r] of [[v.a, v.b], [v.b, v.a]]) {
+            if (Math.hypot(q[0] - p[0], q[1] - p[1]) > 0.05) continue;
+            const vl = Math.hypot(r[0] - q[0], r[1] - q[1]);
+            const cos = ((p[0] - other[0]) * (r[0] - q[0]) + (p[1] - other[1]) * (r[1] - q[1])) / (len * vl);
+            if (cos > 0.3 && cos < 0.95) return (v.t / 2 - (t / 2) * cos) / Math.sqrt(1 - cos * cos);
+          }
+        }
+        return t / 2;
+      };
+      const before = past(w.a, w.b), after = past(w.b, w.a);
+
       const run = () => {
-      let cur = -t / 2;
+      let cur = -before;
       ops.forEach((o, oi) => {
         solid(cur, o.s0);
         cur = o.s1;
         const key = `${plan.id}:${wi}:${oi}`;
+
+        if (o.type === 'arch') {
+          // a plain drywall opening with rounded top corners; with a sill it is a pass-through
+          const top = o.head || DH, sill = o.sill || 0;
+          piece(o.s0, o.s1, top, fullH, t, wallMat);
+          if (sill) {
+            piece(o.s0, o.s1, 0, sill, t, wallMat);
+            piece(o.s0, o.s1, 0, 0.32, t + 0.06, M.trim, 0, false);
+            piece(o.s0 - 0.08, o.s1 + 0.08, sill - 0.1, sill + 0.02, t + 0.16, M.trim, 0, false);
+          }
+          const rad = Math.min(o.radius || 0, (o.s1 - o.s0) / 2);
+          if (rad && H >= top) {
+            [[o.s0, 1], [o.s1, -1]].forEach(([s, dir]) => {
+              const pts = [[0, 0], [0, -rad]];
+              for (let i = 0; i <= 10; i++) {
+                const a = (i / 10) * (Math.PI / 2);
+                pts.push([rad - Math.cos(a) * rad, -rad + Math.sin(a) * rad]);
+              }
+              const shape = new T.Shape(pts.map((q) => new T.Vector2(q[0] * dir, q[1])));
+              const g = new T.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false });
+              g.translate(0, 0, -t / 2);
+              const m = mesh(g, M.wall);
+              const c = at(s);
+              m.position.set(c[0], top, c[1]);
+              m.rotation.y = rotY;
+              target.add(m);
+            });
+          }
+          if (first && sill) {
+            const p0 = at(o.s0), p1 = at(o.s1);
+            colliders.push({ kind: 'seg', ax: p0[0], ay: p0[1], bx: p1[0], by: p1[1], r: t / 2 });
+          }
+          return;
+        }
 
         if (o.type === 'window') {
           piece(o.s0, o.s1, 0, o.sill, t, wallMat);
@@ -144,6 +178,23 @@ import { mergeStatic } from './merge';
             piece(a, b, o.sill + 0.06, o.head, 0.16, M.frame, 0, false));
           piece(o.s0, o.s1, o.head - 0.12, o.head, 0.16, M.frame, 0, false);
           piece(o.s0, o.s1, (o.sill + o.head) / 2 - 0.04, (o.sill + o.head) / 2 + 0.04, 0.16, M.frame, 0, false);
+          if (o.grid) {
+            for (let c = 1; c < 6; c++) {
+              if (c === 3) continue;
+              const x = o.s0 + ((o.s1 - o.s0) * c) / 6;
+              piece(x - 0.03, x + 0.03, o.sill + 0.06, o.head, 0.08, M.frame, 0, false);
+            }
+            [0.25, 0.75].forEach((k) => {
+              const z = o.sill + (o.head - o.sill) * k;
+              piece(o.s0, o.s1, z - 0.03, z + 0.03, 0.08, M.frame, 0, false);
+            });
+          }
+          if (o.blinds && inward) {
+            // horizontal blinds, drawn up
+            const off = inward * (t / 2 - 0.16);
+            piece(o.s0 + 0.03, o.s1 - 0.03, o.head - 0.16, o.head - 0.01, 0.2, M.trim, off, false);
+            for (let i = 0; i < 7; i++) piece(o.s0 + 0.06, o.s1 - 0.06, o.head - 0.22 - i * 0.05, o.head - 0.19 - i * 0.05, 0.17, M.blind, off, false);
+          }
           if (first) {
             const p0 = at(o.s0), p1 = at(o.s1);
             colliders.push({ kind: 'seg', ax: p0[0], ay: p0[1], bx: p1[0], by: p1[1], r: t / 2 });
@@ -182,6 +233,17 @@ import { mergeStatic } from './merge';
           target.add(fixed, moving);
           piece(o.s0, o.s1, 0, 0.06, t, M.darkSteel, 0, false);
           casing(o.s0, o.s1, head);
+          if (o.blinds && inward) {
+            // vertical blinds, drawn open and gathered at the end of the fixed panel
+            const off = inward * (t / 2 + 0.24);
+            piece(o.s0 - 0.35, o.s1 + 0.35, head + 0.02, head + 0.24, 0.3, M.trim, off, false);
+            if (H >= head) {
+              for (let i = 0; i < 15; i++) {
+                const m = piece(o.s0 - 0.3 + i * 0.085, o.s0 - 0.285 + i * 0.085, 0.08, head + 0.04, 0.29, M.blind, off);
+                if (m) m.rotation.y = rotY + 0.12 + (i % 3) * 0.05;
+              }
+            }
+          }
           const closed = mp.position.clone();
           const shift = at(-(o.s1 - mid - 0.1), 0);
           const open = new T.Vector3(closed.x + (shift[0] - ax), 0, closed.z + (shift[1] - ay));
@@ -220,18 +282,43 @@ import { mergeStatic } from './merge';
             const pivot = new T.Group();
             pivot.position.set(hp[0], 0, hp[1]);
             const lh = Math.min(head - 0.03, H);
-            const leaf = mesh(new T.BoxGeometry(lf.lw - 0.06, lh, 0.13), M.door);
-            leaf.position.set(lf.lw / 2, lh / 2, 0);
-            pivot.add(leaf);
-            if (lh > 3) {
-              [-0.09, 0.09].forEach((zz) => {
-                const k = mesh(new T.SphereGeometry(0.075, 12, 8), M.chrome, false, false);
-                k.position.set(lf.lw - 0.3, 3.0, zz);
-                pivot.add(k);
+            const parts = [];
+            const hang = (parent, lw, handle) => {
+              const leaf = mesh(doorLeaf(lw - 0.05, head - 0.03, lh), M.door);
+              leaf.position.set(lw / 2, 0, 0);
+              parent.add(leaf);
+              parts.push(leaf);
+              if (!handle || lh < 3.1) return;
+              const hardware = new T.Group();
+              [-1, 1].forEach((side) => {
+                if (o.bifold) {
+                  const k = mesh(new T.SphereGeometry(0.06, 12, 8), M.steel, false, false);
+                  k.position.set(lw - 0.2, 3.0, side * 0.1);
+                  hardware.add(k);
+                  return;
+                }
+                const rose = mesh(new T.CylinderGeometry(0.1, 0.1, 0.03, 20), M.steel, false, false);
+                rose.rotation.x = Math.PI / 2;
+                rose.position.set(lw - 0.23, 3.0, side * 0.08);
+                const neck = mesh(new T.BoxGeometry(0.05, 0.05, 0.12), M.steel, false, false);
+                neck.position.set(lw - 0.23, 3.0, side * 0.13);
+                const lever = mesh(new T.BoxGeometry(0.42, 0.065, 0.045), M.steel, false, false);
+                lever.position.set(lw - 0.41, 3.0, side * 0.19);
+                hardware.add(rose, neck, lever);
               });
-            }
+              mergeStatic(hardware);
+              parent.add(hardware);
+            };
+            let fold = null;
+            if (o.bifold) {
+              hang(pivot, lf.lw / 2, false);
+              fold = new T.Group();
+              fold.position.x = lf.lw / 2;
+              hang(fold, lf.lw / 2, true);
+              pivot.add(fold);
+            } else hang(pivot, lf.lw, true);
             target.add(pivot);
-            pivots.push({ pivot, th0, th1, leaf });
+            pivots.push({ pivot, th0, th1, parts, fold });
           });
           if (first) {
             const pa = at(o.s0), pb = at(o.s1);
@@ -239,26 +326,27 @@ import { mergeStatic } from './merge';
             const made = {
               key, kind: 'door', label: o.label || 'Door', open: o.id !== 'entry', t: o.id === 'entry' ? 0 : 1, pivots: all,
               collider: { kind: 'seg', ax: pa[0], ay: pa[1], bx: pb[0], by: pb[1], r: 0.12 },
-              apply(v) { all.forEach((p) => (p.pivot.rotation.y = p.th0 + (p.th1 - p.th0) * v)); }
+              apply(v) {
+                all.forEach((p) => {
+                  p.pivot.rotation.y = p.th0 + (p.th1 - p.th0) * v;
+                  // the second half of a folding door doubles back along the first
+                  if (p.fold) p.fold.rotation.y = -1.93 * (p.th1 - p.th0) * v;
+                });
+              }
             };
             doorByKey[key] = made;
             doors.push(made);
           }
           const door = doorByKey[key];
-          pivots.forEach((p) => { door.pivots.push(p); p.leaf.userData.door = door; clickables.push(p.leaf); });
+          pivots.forEach((p) => {
+            door.pivots.push(p);
+            p.parts.forEach((leaf) => { leaf.userData.door = door; clickables.push(leaf); });
+          });
         }
       });
-      solid(cur, len + t / 2);
+      solid(cur, len + after);
       };
 
-      // The outward side of an exterior wall is the one that is not over the floor. A wall with
-      // indoors on both sides, or on neither (a balcony screen), has no outward side.
-      const mid = at(len / 2);
-      const indoors = (side) => {
-        const p = at(len / 2, side * (t / 2 + 0.6));
-        return insidePolygon(plan.outline, p[0], p[1]);
-      };
-      const front = indoors(1), back = indoors(-1);
       const entry = {
         full: new T.Group(), cut: new T.Group(), hung: new T.Group(),
         mid, n: [nx, ny], ext: !!w.ext, out: front === back ? 0 : front ? -1 : 1, up: true
@@ -298,16 +386,32 @@ import { mergeStatic } from './merge';
       m.rotation.x = Math.PI / 2;
       m.position.y = fullH;
       ceiling.add(m);
+      // A second one just above keeps the sun off the tops of soffits, where the first is too
+      // close to the surface for the shadow map to resolve.
+      const roof = m.clone();
+      roof.position.y = fullH + 0.6;
+      ceiling.add(roof);
+    });
+    // Lowered ceilings and soffits hang from the main ceiling: the face you see is their underside.
+    (plan.drops || []).forEach((d) => {
+      const g = new T.ExtrudeGeometry(shapeFrom(d.poly, false), { depth: fullH - d.z, bevelEnabled: false });
+      const m = mesh(g, [M.ceiling, M.wall], false);
+      m.rotation.x = Math.PI / 2;
+      m.position.y = fullH;
+      ceiling.add(m);
     });
     const lights = [];
-    plan.rooms.filter((r) => !r.small).forEach((r) => {
-      const cx = (r.rect[0] + r.rect[2]) / 2, cy = (r.rect[1] + r.rect[3]) / 2;
-      const disc = new T.Mesh(new T.CircleGeometry(0.55, 32), M.light);
-      disc.rotation.x = Math.PI / 2;
-      disc.position.set(cx, fullH - 0.02, cy);
-      ceiling.add(disc);
-      lights.push([cx, cy]);
-    });
+    const LAMPS = ['fan', 'tracklight', 'drumlight', 'flushlight'];
+    if (!plan.fixtures.some((f) => LAMPS.includes(f.type))) {
+      plan.rooms.filter((r) => !r.small).forEach((r) => {
+        const cx = (r.rect[0] + r.rect[2]) / 2, cy = (r.rect[1] + r.rect[3]) / 2;
+        const disc = new T.Mesh(new T.CircleGeometry(0.55, 32), M.light);
+        disc.rotation.x = Math.PI / 2;
+        disc.position.set(cx, fullH - 0.02, cy);
+        ceiling.add(disc);
+        lights.push([cx, cy, fullH - 0.7]);
+      });
+    }
     root.add(ceiling);
 
     /* ---------- fixtures ---------- */
@@ -324,6 +428,24 @@ import { mergeStatic } from './merge';
       });
       return best ? best.hung : fx;
     };
+
+    // Picture rail and chair rail. Pieces on a wall hide with it; pieces across a soffit belong
+    // to the ceiling.
+    (plan.moldings || []).forEach((ml) => {
+      for (let i = 1; i < ml.path.length; i++) {
+        const [ax, ay] = ml.path[i - 1], [bx, by] = ml.path[i];
+        const len = Math.hypot(bx - ax, by - ay), mx = (ax + bx) / 2, my = (ay + by) / 2;
+        let gap = Infinity;
+        plan.walls.forEach((pw) => { gap = Math.min(gap, closestOnSegment(mx, my, pw.a[0], pw.a[1], pw.b[0], pw.b[1]).dist - pw.t / 2); });
+        const parent = gap > 0.3 ? ceiling : hungOn(mx, my);
+        [[ml.d, 0, 1], [ml.d * 0.6, 1, 1.35]].forEach(([d, lo, hi]) => {
+          const m = mesh(new T.BoxGeometry(len + d, ml.h * (hi - lo), d), M.trim, false);
+          m.position.set(mx, ml.z - ml.h / 2 + ml.h * (lo + hi) / 2, my);
+          m.rotation.y = -Math.atan2(by - ay, bx - ax);
+          parent.add(m);
+        });
+      }
+    });
 
     function counterBlock(x0, y0, x1, y1, h, opts = {}) {
       boxRect(fx, x0 + 0.08, y0 + 0.08, x1 - 0.08, y1 - 0.08, 0, 0.33, M.cabinetGap, false);
@@ -344,7 +466,13 @@ import { mergeStatic } from './merge';
       fx.add(g);
     }
 
+    const kit = {
+      M, fx, ceiling, hungOn, blocker, cutH,
+      ceilingAt: (x, y) => ceilingAt(plan, x, y),
+      light: (x, y, z) => lights.push([x, y, z])
+    };
     plan.fixtures.forEach((f) => {
+      if (buildBuiltin(f, kit)) return;
       const x0 = f.x, y0 = f.y, x1 = f.x + (f.w || 0), y1 = f.y + (f.d || 0);
       const r = [x0, y0, x1, y1];
       switch (f.type) {
@@ -366,21 +494,6 @@ import { mergeStatic } from './merge';
             boxRect(fx, sx + 0.05, sy - 0.7, sx + 1.2, sy + 0.7, h + 0.01, h + 0.015, M.darkSteel, false);
             faucet(sx, sy + 0.95, h, [0, -1]);
           }
-          blocker(x0, y0, x1, y1);
-          break;
-        }
-        case 'range': {
-          boxRect(fx, x0 + 0.02, y0 + 0.02, x1 - 0.02, y1 - 0.02, 0, 2.95, M.steel);
-          boxRect(fx, x0, y0, x1, y1, 2.95, 3.0, M.blackGlass);
-          const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-          [[-0.45, -0.55], [-0.45, 0.55], [0.45, -0.55], [0.45, 0.55]].forEach(([a, b], i) => {
-            const ring = new T.Mesh(new T.RingGeometry(i % 2 ? 0.28 : 0.36, i % 2 ? 0.33 : 0.41, 32), M.darkSteel);
-            ring.rotation.x = -Math.PI / 2;
-            ring.position.set(cx + a, 3.005, cy + b);
-            fx.add(ring);
-          });
-          frontPanel(fx, r, f.facing, 0.12, 0.88, 0.7, 2.2, M.blackGlass);
-          frontPanel(fx, r, f.facing, 0.15, 0.85, 2.3, 2.38, M.chrome, 0.12, 0.06);
           blocker(x0, y0, x1, y1);
           break;
         }
@@ -410,31 +523,6 @@ import { mergeStatic } from './merge';
             if (alongY) boxRect(on, x0, s0, x1, s1, 4.6, 7.6, M.cabinet);
             else boxRect(on, s0, y0, s1, y1, 4.6, 7.6, M.cabinet);
           });
-          break;
-        }
-        case 'microwave': {
-          const on = hungOn((x0 + x1) / 2, (y0 + y1) / 2);
-          boxRect(on, x0, y0, x1, y1, 4.8, 6.2, M.steel);
-          frontPanel(on, r, f.facing, 0.08, 0.7, 4.95, 6.05, M.blackGlass);
-          break;
-        }
-        case 'vanity': {
-          const h = 2.85;
-          boxRect(fx, x0 + 0.06, y0 + 0.06, x1 - 0.06, y1 - 0.06, 0, 0.3, M.cabinetGap, false);
-          boxRect(fx, x0 + 0.02, y0 + 0.02, x1 - 0.02, y1 - 0.02, 0.3, h - 0.1, M.cabinet);
-          boxRect(fx, x0 - 0.03, y0 - 0.03, x1 + 0.03, y1 + 0.03, h - 0.1, h, M.granite);
-          const cy = (y0 + y1) / 2;
-          const front = f.wall === 'e' ? x0 : x1;
-          const wallX = f.wall === 'e' ? x1 + 0.0 : x0;
-          const sinkX = front + (f.wall === 'e' ? 0.85 : -0.85);
-          cyl(fx, 0.5, 0.02, sinkX, cy, h + 0.001, M.porcelain, 32, 0.75, 1.0);
-          cyl(fx, 0.44, 0.015, sinkX, cy, h + 0.012, M.basin, 32, 0.72, 1.0);
-          faucet(wallX + (f.wall === 'e' ? -0.25 : 0.25), cy, h, [f.wall === 'e' ? -1 : 1, 0], 0.7);
-          const mx = wallX + (f.wall === 'e' ? -0.03 : 0.03);
-          const on = hungOn(mx, cy);
-          boxRect(on, mx - 0.02, y0 + 0.15, mx + 0.02, y1 - 0.15, 3.6, 6.8, M.mirror, false);
-          boxRect(on, mx - 0.12, y0 + 0.6, mx + 0.12, y1 - 0.6, 7.0, 7.25, M.chrome, false);
-          blocker(x0, y0, x1, y1);
           break;
         }
         case 'toilet': {
@@ -482,7 +570,8 @@ import { mergeStatic } from './merge';
         }
         case 'waterheater': {
           cyl(fx, 0.95, 4.6, f.x, f.y, 0, M.heater, 32);
-          boxRect(fx, f.x - 0.9, f.y - 0.9, f.x + 0.9, f.y + 0.9, 4.9, 7.4, M.appliance);
+          // the air handler on a shelf above it, unless the plan places its own
+          if (!plan.fixtures.some((o) => o.type === 'airhandler')) boxRect(fx, f.x - 0.9, f.y - 0.9, f.x + 0.9, f.y + 0.9, 4.9, 7.4, M.appliance);
           blocker(f.x - 1, f.y - 1, f.x + 1, f.y + 1);
           break;
         }

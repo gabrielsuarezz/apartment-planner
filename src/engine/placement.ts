@@ -16,6 +16,7 @@ import {
 import type { Collider, Guide, Surface } from '../model/layout';
 import { lampLights } from '../model/lighting';
 import type { LampLight } from '../model/lighting';
+import { ceilingAt } from '../model/plan';
 import type { Entry, Mode, Placement as Where, Spec } from '../model/types';
 import { fmt, uid } from '../model/units';
 
@@ -241,7 +242,7 @@ export function createPlacement(host: PlacementHost) {
     const now = performance.now();
     for (const [id, g] of lastGhost) if (now - g.t > 1000) lastGhost.delete(id);
     want.forEach(({ entry, ghost }, id) => {
-      const spec = buildSpec(entry, s.items, plan.ceiling);
+      const spec = buildSpec(entry, s.items, ceilingAt(plan, entry.x, entry.y));
       const where = placementOf(spec);
       const key = buildKey(spec) + (spec.ceilingIn ? `|c${spec.ceilingIn}` : '') + (ghost ? '|ghost' : '');
       const rest = restingHeight(entry, s.items, ghost && tried.length && s.placing?.uid !== id ? groupTops : tops);

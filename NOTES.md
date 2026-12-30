@@ -40,7 +40,8 @@ One store holds everything. The 3D engine and the interface both read it and cha
 through the same actions.
 
 - `src/model/`: pure logic with unit tests. `types.ts` (data shapes), `plan.ts` (openings,
-  bounds, rooms, surroundings), `catalog.ts` (resolving a placed piece to its exact spec:
+  bounds, rooms, ceiling heights, surroundings), `mirror.ts` (a plan and its starting layout
+  flipped east to west), `catalog.ts` (resolving a placed piece to its exact spec:
   size option, color variant, your size edits), `layout.ts` (footprints, clearances,
   snapping, edits), `presets.ts` (the kinds of piece you can add in the app), `rooms.ts`
   (room presets: saving a room or a group, and fitting it into any room), `shopping.ts`
@@ -58,7 +59,9 @@ through the same actions.
 - `src/engine/`: three.js only. `engine.ts` (views, walls, walking, doors, measuring,
   minimap), `placement.ts` (furniture objects, resting heights, selection guides, the rotate
   handle, dragging, placing), `outline.ts` (hover and selection outlines), `sound.ts`
-  (synthesized interface sounds), `builder.js` (floor plan to 3D, surroundings),
+  (synthesized interface sounds), `builder.js` (floor plan to 3D: walls, doors,
+  ceilings, trim, surroundings), `builtins.js` (cabinets, appliances, bath fittings, closet
+  shelves, fans and ceiling lights), `shapes.js` (mesh helpers both use),
   `furniture.js` (the hand-built models), `materials.js`, `visuals.js` (time of day, sky,
   sunbeams, effects), `lamps.ts` (the pool of lights lamps get at night), `thumbnails.ts`.
 - `src/engine/kit/`: the generic furniture kit. `parts.js` (shared building blocks),
@@ -209,6 +212,30 @@ device. To ship a piece with the app instead:
 4. `npm test` checks every plan for walls of zero length, openings that fall off their
    wall, duplicate room ids and a start position outside every room.
 
+## The B1 plan and the 3D tour
+
+`portofino-b1.ts` is measured from the property's own 3D tour of a B1:
+https://my.matterport.com/show/?m=byYBCxS6f6b&brand=0
+
+- Walls and openings come from the tour's top-down view, checked with its measuring tool.
+  The living room is 12' 2" wide, the guest bedroom 13' 1" by 11' 1", the primary 10' 8" by
+  13' 5". The outline comes to 1,107 sq ft against the listed 1,109.
+- Heights come from the measuring tool: ceilings 9' 2", hall 7' 6", the dining nook's soffit
+  6' 1" underneath, window sills 2' 8", counters 36".
+- Estimated, because the scan does not cover them or could not be measured: the balcony, the
+  laundry and bath ceilings (taken as 7' 6", like the hall), and the toilets' exact shape.
+- The toured unit is the mirror image of the leasing drawing. `portofino-b1` is laid out like
+  the drawing, `portofino-b1-tour` ("B1 mirrored") like the tour; the second is made from the
+  first by `mirrorPlan`, so edit only the first. The front door is at the end of the hall,
+  not in the dining nook, where the first trace had it.
+- The slider's blinds are drawn open and the window blinds are up, so the view shows.
+- When a plan's walls are corrected, `rehung` (layout.ts) moves saved TVs and pictures back to
+  the wall face as layouts load. Furniture on the floor stays where it was put.
+
+Plan fields added for this: `drops` (lowered ceilings and soffits), `moldings` (picture and chair
+rail), `arch` openings, `bifold` doors, `blinds` and `grid` on windows, a room's measured
+`size`, and the fixtures in `builtins.js`. All are optional, so simpler plans still work.
+
 ## Current furniture
 
 CB2 Drommen queen bed, IKEA STOCKHOLM oval coffee table, wall TVs in 55/65/75 in, curved
@@ -243,6 +270,9 @@ Done:
 - Secondhand listings: 39 pieces modeled from their photos, couches and beds first, then
   tables, shelves, lamps, wall art, a mirror, rugs and a record player.
 
+- B1 rebuilt from the 3D tour (see above), with its real cabinets, soffits, trim, doors and
+  finishes, and a mirrored version.
+
 - Softer light close to a lamp or ceiling fixture at night (`lamps.ts` edits the three.js
   falloff; a unit test fails if an upgrade changes the line it replaces).
 
@@ -267,7 +297,8 @@ Next:
   sculpture and the wave rug; headboard height of the pleated bed; height of the fluted table.
 - Sold, kept for reference: the LOKALT rug and the Crosley record player.
 - Swivel chair dimensions are estimates.
-- Real room dimensions from the leasing office would improve the B1 plan.
+- Which way round the actual unit is: like the leasing drawing, or mirrored like the tour.
+- The balcony's real size, and the laundry and bath ceiling heights, on move-in day.
 - B1's compass orientation is unknown; the sun is aimed through the windows for looks.
 - Layouts are saved per device (in each browser) until stage 6, so the live site and the
   local dev server do not share layouts.

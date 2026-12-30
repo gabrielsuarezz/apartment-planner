@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { sound } from '../engine/sound';
 import { displayName, isMounted, placementOf, sizeLabel, sizeTrust, specFor, swapOptions, TRUST_LABEL } from '../model/catalog';
 import { planSurfaces, supportOf, surfaces } from '../model/layout';
+import { ceilingAt } from '../model/plan';
 import type { CatalogItem, Entry, Status } from '../model/types';
 import { fmt, inches } from '../model/units';
 import { actions, currentEntries, currentPlan, selectedEntries, selectedEntry, useApp } from '../store';
@@ -64,7 +65,10 @@ export function Inspector() {
   const items = useApp((s) => s.items);
   const overlap = useApp((s) => s.overlap);
   const placing = useApp((s) => !!s.placing);
-  const ceiling = useApp((s) => currentPlan(s).ceiling);
+  const ceiling = useApp((s) => {
+    const e = selectedEntry(s), plan = currentPlan(s);
+    return e ? ceilingAt(plan, e.x, e.y) : plan.ceiling;
+  });
   // what a tabletop piece rests on; recomputed only when that text changes
   const onTop = useApp((s) => {
     const e = selectedEntry(s);

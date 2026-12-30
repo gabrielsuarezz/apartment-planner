@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Catalog } from '../../src/model/catalog';
 import { frontOf } from '../../src/model/geometry';
-import { alignTo, clearances, elevated, footprint, furnitureColliders, obstacles, rotated, seedEntries, snapFlush, snapToGrid, snapToWall, swapped, wrapRot } from '../../src/model/layout';
+import { alignTo, clearances, elevated, footprint, furnitureColliders, obstacles, rehung, rotated, seedEntries, snapFlush, snapToGrid, snapToWall, swapped, wrapRot } from '../../src/model/layout';
 import type { Collider } from '../../src/model/layout';
 import type { Entry, Variant } from '../../src/model/types';
 import { fmt, fmtShort, inches } from '../../src/model/units';
@@ -344,6 +344,20 @@ describe('swapping one piece for another', () => {
     const e = at('sofa', 10, 10);
     expect(swapped(e, 'sofa', items)).toBe(e);
     expect(swapped(e, 'nope', items)).toBe(e);
+  });
+});
+
+describe('rehung', () => {
+  const plan = { walls: [{ a: [10, 0], b: [10, 20], t: 0.8 }, { a: [0, 0], b: [10, 0], t: 0.6 }] } as Parameters<typeof rehung>[2];
+  it('brings a piece out of a wall that turned out thicker, on the side it faces', () => {
+    expect(rehung([at('tv', 10.3, 8, 90)], catalog, plan)[0].x).toBeCloseTo(10.5);
+    expect(rehung([at('tv', 9.7, 8, -90)], catalog, plan)[0].x).toBeCloseTo(9.5);
+    expect(rehung([at('tv', 9.95, 8, 90)], catalog, plan)[0].x).toBeCloseTo(10.5);
+  });
+  it('closes a gap of a few inches, and leaves pieces that are flush or hang elsewhere alone', () => {
+    expect(rehung([at('tv', 9.35, 8, -90)], catalog, plan)[0].x).toBeCloseTo(9.5);
+    const same = [at('tv', 10.5, 8, 90), at('tv', 4, 8, 90), at('tv', 10.5, 25, 90), at('table', 10, 8), at('gone', 10, 8)];
+    expect(rehung(same, catalog, plan)).toBe(same);
   });
 });
 

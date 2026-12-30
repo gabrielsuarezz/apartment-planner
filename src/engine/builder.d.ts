@@ -40,8 +40,8 @@ export interface Apartment {
   doors: Door[];
   clickables: T.Object3D[];
   colliders: Collider[];
-  /** ceiling light positions as [x, y] in plan feet */
-  lights: [number, number][];
+  /** ceiling light positions as [x, y, height] in plan feet */
+  lights: [number, number, number][];
   walls: WallPart[];
   /**
    * Shows each wall at full height or cut low, as `up(wall)` decides, with what hangs on it

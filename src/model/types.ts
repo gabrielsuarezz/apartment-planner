@@ -8,7 +8,8 @@ export type WallMode = 'up' | 'auto' | 'down';
 export type Light = 'morning' | 'midday' | 'sunset' | 'night';
 
 export interface Opening {
-  type: 'window' | 'slider' | 'door';
+  /** 'arch' is a plain drywall opening; with a sill it is a pass-through */
+  type: 'window' | 'slider' | 'door' | 'arch';
   id?: string;
   label?: string;
   /** absolute coordinate along the wall's long axis */
@@ -21,6 +22,13 @@ export interface Opening {
   swing?: 1 | -1;
   width?: number;
   double?: boolean;
+  /** a closet door that folds in half */
+  bifold?: boolean;
+  /** arch: radius of the rounded top corners */
+  radius?: number;
+  /** window: divided into small panes */
+  grid?: boolean;
+  blinds?: boolean;
 }
 
 export interface Wall {
@@ -49,6 +57,8 @@ export interface Room {
   /** [x0, y0, x1, y1] to wall centerlines */
   rect: [number, number, number, number];
   poly?: Pt[];
+  /** clear size inside the walls when it has been measured, as [x, y]; otherwise it comes from `rect` */
+  size?: [number, number];
   small?: boolean;
   outdoor?: boolean;
 }
@@ -66,6 +76,41 @@ export interface Fixture {
   sink?: Pt;
   skip?: [number, number];
   rods?: Facing[];
+  style?: 'side' | 'top';
+  /** cabinet bays across the front */
+  units?: number;
+  /** a stack of this many drawers in place of doors */
+  drawers?: number;
+  /** the stretch of a cabinet's face that is not hidden in a corner, in plan coordinates */
+  front?: [number, number];
+  /** bottom and top height, or shelf heights */
+  z?: number[];
+  /** sides that carry a strip of counter stone up the wall */
+  splash?: Facing[];
+  /** tub: the side you step in from, and the end the shower is on */
+  open?: Facing;
+  faucet?: Facing;
+  /** closet shelf: the side its hanging rod is on */
+  rod?: Facing;
+  /** track light: length, number of lamps, and direction */
+  len?: number;
+  lamps?: number;
+  along?: 'x' | 'y';
+  r?: number;
+}
+
+/** A lowered ceiling or soffit: its outline and the height of its underside. */
+export interface Drop {
+  poly: Pt[];
+  z: number;
+}
+
+/** Trim run along a path on the walls: height of its center, how tall it is, how deep. */
+export interface Molding {
+  path: Pt[];
+  z: number;
+  h: number;
+  d: number;
 }
 
 export interface Rail { a: Pt; b: Pt }
@@ -101,6 +146,8 @@ export interface Plan {
   rooms: Room[];
   fixtures: Fixture[];
   railings?: Rail[];
+  drops?: Drop[];
+  moldings?: Molding[];
   spawn: { x: number; y: number; facing: Facing };
   site?: Site;
   /** room ids lit in the dollhouse view at night */
