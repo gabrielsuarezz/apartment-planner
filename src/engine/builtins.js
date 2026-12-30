@@ -91,7 +91,8 @@ function basin(parent, cx, cy, w, d, r, zTop, zFloor, mat) {
 }
 
 const HANDLERS = {
-  /* A run of base cabinets: `units` bays, each a drawer over a door, under a granite top. */
+  /* A run of base cabinets: `units` doors with a drawer over each, or one wide drawer over each
+     pair with `wide`, under a granite top. */
   base(f, k) {
     const { M, fx, r } = k;
     const p = faceGroup(fx, r, f.facing);
@@ -110,10 +111,11 @@ const HANDLERS = {
         pull(p, M, (a + b) / 2, 0.35 + (i + 0.62) * dh, Math.min(0.8, (b - a) * 0.5), true);
       }
     } else {
-      for (let i = 0; i < bays; i++) {
-        const u = a + i * w;
-        p.box(u + 0.012, u + w - 0.012, body - 0.55, body - 0.02, 0, 0.06, M.cabinet, true);
-        pull(p, M, u + w / 2, body - 0.28, Math.min(0.85, w * 0.55), true);
+      const row = f.wide ? bays / 2 : bays, dw = (b - a) / row;
+      for (let i = 0; i < row; i++) {
+        const u = a + i * dw;
+        p.box(u + 0.012, u + dw - 0.012, body - 0.55, body - 0.02, 0, 0.06, M.cabinet, true);
+        pull(p, M, u + dw / 2, body - 0.28, Math.min(0.85, dw * 0.55), true);
       }
       slabDoors(p, M, a, b, 0.35, body - 0.55, bays, M.cabinet, body - 1.1, 0.75);
     }
@@ -122,7 +124,8 @@ const HANDLERS = {
   },
 
   /* A counter you can walk around, with cabinets on the kitchen side and a painted low wall
-     on the living side. `sink` is its center. */
+     on the living side. `sink` is its center: the cabinet under it has two doors and a plain
+     front. `dishwasher` is where that stands along the front; what is left is painted wall. */
   peninsula(f, k) {
     const { M, fx, r } = k;
     const p = faceGroup(fx, r, f.facing);
@@ -143,13 +146,24 @@ const HANDLERS = {
       p.box(lo, lo + 0.1, body - 0.75, body, -cab, 0, M.cabinet);
       p.box(hi - 0.1, hi, body - 0.75, body, -cab, 0, M.cabinet);
     }
-    const bays = f.units || 4, w = (hi - lo) / bays;
-    for (let i = 0; i < bays; i++) {
-      const u = lo + i * w;
-      p.box(u + 0.012, u + w - 0.012, body - 0.55, body - 0.02, 0, 0.06, M.cabinet, true);
-      if (!sink || Math.abs(u + w / 2 - sink[0]) > w) pull(p, M, u + w / 2, body - 0.28, Math.min(0.85, w * 0.55), true);
-    }
-    slabDoors(p, M, lo, hi, 0.35, body - 0.55, bays, M.cabinet, body - 1.1, 0.75);
+    // a run of cabinets with a front over the doors that opens nothing
+    const doors = (a, b, bays) => {
+      p.box(a + 0.012, b - 0.012, body - 0.55, body - 0.02, 0, 0.06, M.cabinet, true);
+      slabDoors(p, M, a, b, 0.35, body - 0.55, bays, M.cabinet, body - 1.1, 0.75);
+    };
+    if (f.dishwasher) {
+      const [a, b] = f.dishwasher.map(p.local).sort((m, n) => m - n);
+      p.box(a + 0.02, b - 0.02, 0.36, body - 0.42, 0, 0.09, M.stainless, true);
+      p.box(a + 0.02, b - 0.02, body - 0.4, body - 0.03, 0, 0.08, M.blackGlass, true);
+      p.box(a + 0.3, b - 0.3, body - 0.45, body - 0.38, 0.04, 0.12, M.blackGlass);
+      p.box(a + 0.02, b - 0.02, 0.05, 0.34, -0.2, -0.12, M.blackGlass);
+      // cabinets run from it to the wall end; toward the open end is painted wall
+      const wallRight = ends.includes(right);
+      doors(wallRight ? b : lo, wallRight ? hi : a, 2);
+      const [u, v] = wallRight ? [lo, a] : [b, hi];
+      p.box(u, v, 0, body, -cab - 0.01, 0.06, M.wall, true);
+      p.box(u - 0.03, v + 0.03, 0, 0.32, -cab, 0.09, M.trim);
+    } else doors(lo, hi, f.units || 4);
     // top, with the double bowl let into it
     if (f.sink) {
       const [sx, sy] = f.sink, across = !FACING[f.facing][0];
@@ -249,13 +263,33 @@ const HANDLERS = {
   /* Glass mosaic on a wall. */
   tiles(f, k) {
     const [z0, z1] = f.z || [3, 4.5];
-    boxRect(k.onWall, ...k.r, z0, z1, k.M.glassTile, false);
+    boxRect(k.onWall, ...k.r, z0, z1, f.tone === 'deep' ? k.M.glassTileDeep : k.M.glassTile, false);
   },
 
   /* A drywall ledge across a niche. */
   ledge(f, k) {
     const [z0, z1] = f.z || [6.1, 6.5];
     boxRect(k.onWall, ...k.r, z0, z1, k.M.wall);
+  },
+
+  /* Wall plates: an outlet, a light switch, a thermostat or a smoke alarm. x, y is on the wall. */
+  plate(f, k) {
+    const { M } = k, d = FACING[f.facing];
+    const flat = 0.02, p = faceGroup(f.z[0] < k.cutH - 0.3 ? k.fx : k.hungOn(f.x, f.y), [f.x - (d[0] ? flat : 0.12), f.y - (d[1] ? flat : 0.12), f.x + (d[0] ? flat : 0.12), f.y + (d[1] ? flat : 0.12)], f.facing);
+    const z = f.z[0];
+    if (f.style === 'alarm') {
+      const disc = mesh(new T.CylinderGeometry(0.2, 0.22, 0.12, 24), M.trim, false);
+      disc.rotation.x = Math.PI / 2;
+      disc.position.set(0, z, 0.04);
+      p.g.add(disc);
+    } else if (f.style === 'thermostat') {
+      p.box(-0.2, 0.2, z - 0.15, z + 0.15, -0.02, 0.07, M.trim);
+      p.box(-0.12, 0.06, z - 0.03, z + 0.08, 0.07, 0.072, M.cabinetGap);
+    } else {
+      p.box(-0.12, 0.12, z - 0.19, z + 0.19, -0.02, 0.015, M.trim);
+      if (f.style === 'switch') p.box(-0.055, 0.055, z - 0.11, z + 0.11, 0.015, 0.024, M.cabinet);
+      else [-0.09, 0.09].forEach((o) => p.box(-0.06, 0.06, z + o - 0.055, z + o + 0.055, 0.015, 0.018, M.cabinetGap));
+    }
   },
 
   /* Louvered air grilles: a small one over a door, or a tall access panel with a return below. */

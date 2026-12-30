@@ -76,7 +76,13 @@ export interface Fixture {
   sink?: Pt;
   skip?: [number, number];
   rods?: Facing[];
-  style?: 'side' | 'top';
+  style?: 'side' | 'top' | 'outlet' | 'switch' | 'thermostat' | 'alarm';
+  /** glass tile away from the cabinet lights */
+  tone?: 'deep';
+  /** one drawer over each pair of doors */
+  wide?: boolean;
+  /** peninsula: where the dishwasher stands along the front, in plan coordinates */
+  dishwasher?: [number, number];
   /** cabinet bays across the front */
   units?: number;
   /** a stack of this many drawers in place of doors */

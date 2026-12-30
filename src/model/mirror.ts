@@ -49,6 +49,7 @@ export function mirrorPlan(plan: Plan, over: Partial<Plan> & Pick<Plan, 'id' | '
       rods: sides(f.rods),
       splash: sides(f.splash),
       sink: f.sink && pt(f.sink),
+      dishwasher: f.dishwasher && (f.facing === 'n' || f.facing === 's') ? [fx(f.dishwasher[1]), fx(f.dishwasher[0])] as [number, number] : f.dishwasher,
       front: f.front && (f.facing === 'n' || f.facing === 's') ? [fx(f.front[1]), fx(f.front[0])] as [number, number] : f.front
     })),
     drops: plan.drops?.map((d) => ({ ...d, poly: d.poly.map(pt) })),

@@ -46,7 +46,7 @@ import * as T from 'three';
       const h = s / rows;
       // Neighboring planks differ only a little, as they do in a real floor; wider steps
       // read as a checkerboard from eye height.
-      const tones = ['#a08c7c', '#a99584', '#9a8776', '#b09c8b', '#a49080', '#968376'];
+      const tones = ['#917a68', '#9b8371', '#8a7463', '#a18a77', '#957e6c', '#86705f'];
       for (let row = 0; row < rows; row++) {
         let x = -r() * 4 * ppf;
         while (x < s) {
@@ -122,12 +122,11 @@ import * as T from 'three';
   }
 
   // Strips of pale aqua glass, 5/8in tall in random lengths, in white grout.
-  function glassTileTexture() {
+  function glassTileTexture(tones) {
     return canvasTexture(1024, 2, (g, s) => {
       const r = rng(41), rows = 40, h = s / rows;
-      g.fillStyle = '#eef2ef';
+      g.fillStyle = '#e4e9e5';
       g.fillRect(0, 0, s, s);
-      const tones = ['#ccd9d3', '#d3dfda', '#c4d3cc', '#d8e2dd', '#bfcfc8'];
       for (let row = 0; row < rows; row++) {
         let x = -r() * 200;
         while (x < s) {
@@ -202,7 +201,9 @@ export function buildMaterials() {
         cabinet: std(0xf0efea, 0.55),
         cabinetGap: std(0xb9b6ae, 0.7),
         upper: std(0xb9b2a8, 0.42),
-        glassTile: std(0xffffff, 0.12, 0.05, { map: glassTileTexture() }),
+        glassTile: std(0xffffff, 0.12, 0.05, { map: glassTileTexture(['#ccd9d3', '#d3dfda', '#c4d3cc', '#d8e2dd', '#bfcfc8']) }),
+        // the same glass away from the under-cabinet lights, where it looks its own sea green
+        glassTileDeep: std(0xffffff, 0.1, 0.05, { map: glassTileTexture(['#8ba49b', '#94ada4', '#829b92', '#9bb2a9', '#7c958c']) }),
         wallTile: std(0xffffff, 0.3, 0, { map: wallTileTexture() }),
         sink: std(0x6d625c, 0.35, 0.6),
         fanBlade: std(0xdedbd5, 0.5),
@@ -216,7 +217,7 @@ export function buildMaterials() {
         blackGlass: std(0x101214, 0.15, 0.3),
         porcelain: std(0xfbfbf8, 0.18),
         basin: std(0xe8ebea, 0.12),
-        chrome: std(0xd6cfc6, 0.2, 0.9),
+        chrome: std(0xbab7b3, 0.2, 0.9),
         mirror: std(0xcfcfca, 0.1, 0.35),
         glass: new T.MeshStandardMaterial({ color: 0xbfdbe4, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.22, depthWrite: false }),
         frame: std(0xeeeeea, 0.45),

@@ -101,8 +101,9 @@ inches and never depends on a plan, so every piece works in any home.
   moves or turns, and drop to the floor if it is taken away.
 - Wall pieces snap to the nearest wall and face the room. Hanging lights hang from the
   ceiling; Raise and Lower on the card set how far the bottom is off the floor.
-- Walls: Up, Cutaway (inside walls low, and outside walls drop while they stand between
-  the camera and the rooms), Down. Upper cabinets and other things hung high on a wall hide
+- Walls: Up, Cutaway, Down. In Cutaway outside walls drop while they stand between the camera
+  and the rooms. Inside walls are low from afar; zoomed in on a room (`model/cutaway.ts`) they
+  stand too, except the ones that would hide that room. Walls rise and sink rather than pop. Upper cabinets and other things hung high on a wall hide
   with it, and in the floor plan.
 - Walking: click to look around with the mouse, Esc to let go. Touch keeps the stick.
 - Pick several pieces with Shift+click, Shift-drag a box over the floor, or Ctrl+A. Drag
@@ -231,6 +232,8 @@ https://my.matterport.com/show/?m=byYBCxS6f6b&brand=0
 - Our unit is the mirrored one (laundry on the left as you come in), so the app opens on it.
   Arrangements saved on `portofino-b1` before it existed are copied over, turned around
   (`carryToTurnedPlan` in the store); the originals stay on `portofino-b1`.
+- Trim, frames and doors in a cut wall stop just below the wall's top (`piece` and `doorLeaf` in
+  `builder.js`): at the same height the two flicker through each other as the view turns.
 - The slider's blinds are drawn open and the window blinds are up, so the view shows.
 - When a plan's walls are corrected, `rehung` (layout.ts) moves saved TVs and pictures back to
   the wall face as layouts load. Furniture on the floor stays where it was put.

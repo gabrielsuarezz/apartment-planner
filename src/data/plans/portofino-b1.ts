@@ -136,7 +136,8 @@ export const portofinoB1: Plan = {
 
   moldings: [
     // the picture rail around the living, dining and kitchen
-    { path: [[26.89, 22.91], [26.89, 8.2], [14.67, 8.2], [14.67, 18.37], [12.01, 18.37], [12.01, 22.94], [10.67, 24.32], [8.83, 24.32], [8.83, 32.02], [9.67, 32.81], [17.54, 32.81], [17.54, 31.88], [18.12, 31.88]], z: 8.27, h: 0.16, d: 0.12 },
+    { path: [[26.89, 22.91], [26.89, 8.2], [14.67, 8.2], [14.67, 14.11]], z: 8.27, h: 0.16, d: 0.12 },
+    { path: [[14.67, 15.97], [14.67, 18.37], [12.01, 18.37], [12.01, 22.94], [10.67, 24.32], [8.83, 24.32], [8.83, 32.02], [9.67, 32.81], [17.54, 32.81], [17.54, 31.88], [18.12, 31.88]], z: 8.27, h: 0.16, d: 0.12 },
     { path: [[23.25, 26.28], [23.25, 22.89], [26.89, 22.89]], z: 8.27, h: 0.16, d: 0.12 },
     // the chair rail in the dining nook
     { path: [[8.83, 28.2], [8.83, 29.34]], z: 3.1, h: 0.2, d: 0.14 },
@@ -159,20 +160,39 @@ export const portofinoB1: Plan = {
     { type: 'microwave', x: 25.48, y: 27.89, w: 1.41, d: 2.51, facing: 'w', z: [4.6, 6.03] },
     { type: 'tiles', x: 21.18, y: 33.96, w: 5.71, d: 0.05, z: [3, 4.5] },
     { type: 'tiles', x: 26.84, y: 26.28, w: 0.05, d: 7.73, z: [3, 4.5] },
-    { type: 'peninsula', x: 17.33, y: 22.81, w: 5.92, d: 3.5, facing: 's', splash: ['e'], sink: [21.63, 25.14] },
+    { type: 'peninsula', x: 17.33, y: 22.81, w: 5.92, d: 3.5, facing: 's', splash: ['e'], dishwasher: [18.1, 20.12], sink: [21.63, 25.14] },
     // coffee bar beside it
     { type: 'base', x: 23.93, y: 23.6, w: 2.96, d: 2.3, facing: 'n', units: 2, splash: ['s', 'e', 'w'] },
-    { type: 'tiles', x: 23.93, y: 25.85, w: 2.96, d: 0.05, z: [3.3, 7.55] },
+    { type: 'tiles', x: 23.93, y: 25.85, w: 2.96, d: 0.05, z: [3.3, 7.55], tone: 'deep' },
     // desk nook off the living room
-    { type: 'base', x: 12.02, y: 13.11, w: 2.19, d: 4.39, facing: 'e', units: 4 },
+    { type: 'base', x: 12.02, y: 13.11, w: 2.19, d: 4.39, facing: 'e', units: 4, wide: true },
     { type: 'ledge', x: 12.02, y: 13.11, w: 1.19, d: 4.4, z: [6.1, 6.5] },
 
     // dining nook: the air handler's panel and return grille
     { type: 'grille', x: 8.81, y: 29.34, w: 0.09, d: 2.3, facing: 'e', z: [2.1, 6.15] },
-    // air vents over the hall and the two bedroom doors
+    // air vents over the hall, the desk nook and the two bedroom doors
     { type: 'grille', x: 8.84, y: 24.46, w: 0.06, d: 1.3, facing: 'e', z: [8.5, 9] },
-    { type: 'grille', x: 14.65, y: 10.16, w: 0.05, d: 1.51, facing: 'e', z: [7.25, 7.75] },
+    { type: 'grille', x: 14.65, y: 9.78, w: 0.05, d: 1.24, facing: 'e', z: [7.2, 8] },
+    { type: 'grille', x: 14.65, y: 14.35, w: 0.07, d: 1.38, facing: 'e', z: [8.05, 9.02] },
     { type: 'grille', x: 26.84, y: 20.16, w: 0.05, d: 1.38, facing: 'w', z: [7.25, 7.75] },
+
+    // outlets, switches, the thermostat and the smoke alarm
+    { type: 'plate', x: 15.17, y: 8.2, facing: 's', style: 'switch', z: [4] },
+    { type: 'plate', x: 15.31, y: 8.2, facing: 's', style: 'outlet', z: [1.25] },
+    { type: 'plate', x: 14.65, y: 8.75, facing: 'e', style: 'alarm', z: [8.6] },
+    { type: 'plate', x: 12.01, y: 13.73, facing: 'e', style: 'outlet', z: [3.4] },
+    { type: 'plate', x: 12.01, y: 14.35, facing: 'e', style: 'outlet', z: [3.4] },
+    { type: 'plate', x: 12.01, y: 15.93, facing: 'e', style: 'outlet', z: [3.4] },
+    { type: 'plate', x: 12.01, y: 19.47, facing: 'e', style: 'outlet', z: [1.25] },
+    { type: 'plate', x: 12.01, y: 20.85, facing: 'e', style: 'outlet', z: [1.25] },
+    { type: 'plate', x: 26.89, y: 14.15, facing: 'w', style: 'outlet', z: [1.25] },
+    { type: 'plate', x: 8.36, y: 28.18, facing: 'n', style: 'thermostat', z: [5] },
+    { type: 'plate', x: 8.84, y: 28.86, facing: 'e', style: 'switch', z: [4] },
+    { type: 'plate', x: 23.9, y: 23.25, facing: 'e', style: 'switch', z: [4] },
+    { type: 'plate', x: 20.29, y: 22.88, facing: 'n', style: 'outlet', z: [1.6] },
+    { type: 'plate', x: 22.46, y: 33.94, facing: 'n', style: 'outlet', z: [3.75] },
+    { type: 'plate', x: 26.83, y: 31.12, facing: 'w', style: 'outlet', z: [3.75] },
+    { type: 'plate', x: 26.83, y: 27.14, facing: 'w', style: 'outlet', z: [3.75] },
 
     // hall bath
     { type: 'vanity', x: 9.46, y: 13.18, w: 1.88, d: 4.27, wall: 'e' },

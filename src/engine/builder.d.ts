@@ -21,7 +21,9 @@ export interface WallPart {
   cut: T.Group;
   /** fixtures hung high on this wall (upper cabinets, a mirror); shown only while it stands at full height */
   hung: T.Group;
-  /** midpoint in plan feet */
+  /** ends and midpoint in plan feet */
+  a: [number, number];
+  b: [number, number];
   mid: [number, number];
   /** unit normal in plan coordinates */
   n: [number, number];
@@ -45,9 +47,12 @@ export interface Apartment {
   walls: WallPart[];
   /**
    * Shows each wall at full height or cut low, as `up(wall)` decides, with what hangs on it
-   * following its wall unless `hung` is false. True if anything changed.
+   * following its wall unless `hung` is false. True if anything changed. With `glide` the walls
+   * rise and sink over the next stepWalls calls instead of at once.
    */
-  setWalls(up: (w: WallPart) => boolean, hung?: boolean): boolean;
+  setWalls(up: (w: WallPart) => boolean, hung?: boolean, glide?: boolean): boolean;
+  /** Moves rising and sinking walls along by dt seconds; true while any is still moving. */
+  stepWalls(dt: number): boolean;
 }
 
 export function buildApartment(plan: Plan, M: Materials, opts?: { cutHeight?: number }): Apartment;

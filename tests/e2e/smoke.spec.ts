@@ -299,3 +299,48 @@ test('opens on the mirrored B1, bringing arrangements saved on the other one alo
   expect((await entries(page)).map((e) => e.x)).toEqual(before.map((e) => e.x));
   expect(problems).toEqual([]);
 });
+
+test('up close the inside walls stand, except the ones in front of the room', async ({ page }) => {
+  const problems = await open(page, 'fresh=1&view=overview&tray=0');
+  const walls = () => page.evaluate(() => (window as any).__planner.debug.apt.walls
+    .filter((w: any) => !w.ext).map((w: any) => ({ up: w.up, still: w.k === (w.up ? 1 : 0), x: w.mid[0], y: w.mid[1] })));
+  expect((await walls()).some((w: any) => w.up)).toBe(false);
+  // over the living room, seen from the south
+  await page.evaluate(() => {
+    const d = (window as any).__planner.debug;
+    d.orbit.target.set(20.8, 0, 15);
+    d.cameras.persp.position.set(20.8, 14, 29);
+    d.orbit.update();
+  });
+  await expect.poll(async () => (await walls()).every((w: any) => w.still)).toBe(true);
+  const near = (list: any[], x: number, y: number) => list.find((w) => Math.hypot(w.x - x, w.y - y) < 0.4);
+  const now = await walls();
+  expect(near(now, 14.48, 15.31).up).toBe(true); // the desk nook's arch, beside the room
+  expect(near(now, 27.3, 13.5).up).toBe(true); // the wall shared with the primary bedroom
+  expect(near(now, 23.57, 24.5).up).toBe(false); // the pass-through wall, in front of it
+  expect(problems).toEqual([]);
+});
+
+test('nothing shares the height of the cut wall tops, so they do not flicker', async ({ page }) => {
+  await open(page, 'fresh=1&view=overview&walls=down&tray=0');
+  const level = await page.evaluate(() => {
+    const out: string[] = [];
+    (window as any).__planner.debug.apt.walls.forEach((w: any, i: number) => {
+      w.cut.updateMatrixWorld(true);
+      w.cut.traverse((o: any) => {
+        if (!o.isMesh) return;
+        const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+        const color = mat.color.getHexString();
+        const box = o.geometry.clone().applyMatrix4(o.matrixWorld);
+        box.computeBoundingBox();
+        // the dark tops and the wall faces reach the cut; trim, frames and doors must stop short
+        if (mat.vertexColors || color === 'faf5ec' || color === 'eeeeea') {
+          if (box.boundingBox.max.y > 3.995) out.push(`${i}:${color}:${box.boundingBox.max.y}`);
+        }
+        box.dispose();
+      });
+    });
+    return out;
+  });
+  expect(level).toEqual([]);
+});

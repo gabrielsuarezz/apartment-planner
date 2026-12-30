@@ -17,7 +17,8 @@ import { buildKey, specFor } from '../model/catalog';
 import type { Collider } from '../model/layout';
 import { nearestLamps } from '../model/lighting';
 import type { LampLight } from '../model/lighting';
-import { FACING_YAW, planBounds, roomCenter, roomInterior } from '../model/plan';
+import { CLOSE, floorPoints, hiddenShare } from '../model/cutaway';
+import { FACING_YAW, planBounds, roomAt, roomCenter, roomInterior } from '../model/plan';
 import type { Bounds, Mode, Plan, Room, WallMode } from '../model/types';
 import { fmt, fmtShort } from '../model/units';
 import { actions, currentPlan, getState, store } from '../store';
@@ -227,25 +228,38 @@ export function createEngine(els: EngineEls) {
   }
 
   /* Walls stand at full height when walking and in the plan view. In the 3D view they follow
-     the setting: all up, all cut low, or (cutaway) inside walls low and an outside wall up
-     only while the camera sees its room side, so the near walls never hide the rooms.
+     the setting: all up, all cut low, or cutaway. There an outside wall is up only while the
+     camera sees its room side. Inside walls are low from afar; up close they stand too, except
+     the ones that would hide the room being looked at (see model/cutaway.ts).
      Upper cabinets and the like hide with a cut wall, and in the plan view, which looks down
      on the counters the way a drawn floor plan does. */
-  function applyWalls(): void {
+  function applyWalls(glide = false): void {
     if (!built) return;
     let changed: boolean;
-    if (mode !== 'overview' || wallMode === 'up') changed = apt.setWalls(() => true, mode !== 'plan');
-    else if (wallMode === 'down') changed = apt.setWalls(() => false);
+    if (mode !== 'overview' || wallMode === 'up') changed = apt.setWalls(() => true, mode !== 'plan', glide);
+    else if (wallMode === 'down') changed = apt.setWalls(() => false, true, glide);
     else {
       const cx = persp.position.x, cy = persp.position.z;
+      const eye = { x: cx, y: cy, z: persp.position.y };
+      const far = persp.position.distanceTo(orbit.target);
+      const room = far < CLOSE ? roomAt(plan, orbit.target.x, orbit.target.z) : null;
+      const floor = room ? floorPoints(plan, room) : [];
+      const lx = orbit.target.x - cx, lz = orbit.target.z - cy, ll = Math.hypot(lx, lz) || 1;
       changed = apt.setWalls((w) => {
-        if (!w.ext || !w.out) return false;
+        if (!w.ext || !w.out) {
+          if (!room) return false;
+          // a wall on the camera's side of the room stands in the foreground even when it hides little
+          const ahead = ((w.mid[0] - orbit.target.x) * lx + (w.mid[1] - orbit.target.z) * lz) / ll;
+          if (ahead < (w.up ? -4 : -3)) return false;
+          const hidden = hiddenShare(w.a, w.b, plan.ceiling, eye, floor);
+          return w.up ? hidden < 0.1 : hidden < 0.03;
+        }
         const dx = cx - w.mid[0], dy = cy - w.mid[1];
         // how squarely the camera faces the wall's outdoor side: 1 head-on, 0 edge-on, below 0 from indoors
         const facing = ((dx * w.n[0] + dy * w.n[1]) * w.out) / (Math.hypot(dx, dy) || 1);
         // a little slack either way stops a wall flickering while the view turns past edge-on
         return w.up ? facing < 0.1 : facing < -0.04;
-      });
+      }, true, glide);
     }
     if (changed) invalidate();
   }
@@ -604,7 +618,7 @@ export function createEngine(els: EngineEls) {
   }
   orbit.addEventListener('change', () => {
     if (!tween) clampTarget();
-    if (wallMode === 'auto') applyWalls();
+    if (wallMode === 'auto') applyWalls(!reduceMotion);
   });
   planCtl.addEventListener('change', () => { if (!tween) clampTarget(); });
 
@@ -1008,6 +1022,7 @@ export function createEngine(els: EngineEls) {
         invalidate();
       }
     });
+    if (apt.stepWalls(dt)) invalidate();
     if (mode === 'walk') {
       stepWalk(dt);
       placeRoomLights();
@@ -1052,7 +1067,7 @@ export function createEngine(els: EngineEls) {
     /** Handles for tuning and tests; nothing in the app depends on this. */
     /** The graphics chip drawing the view, and whether it is the processor standing in for one. */
     gpu,
-    debug: { scene, renderer, visuals, placement, sun, hemi, fill, pointLights, lampPool, cameras: { persp, ortho, walkCam }, get apt() { return apt; } },
+    debug: { scene, renderer, visuals, placement, sun, hemi, fill, pointLights, lampPool, orbit, cameras: { persp, ortho, walkCam }, get apt() { return apt; } },
     focusRoom,
     /**
      * A picture of the view as a PNG: one frame rendered with the effects on at twice the

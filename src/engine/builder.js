@@ -9,10 +9,11 @@ import { mergeStatic } from './merge';
 import { boxRect, cyl, FACING, frontPanel, mesh, shapeFrom } from './shapes';
 
   const OPEN_ANGLE = (82 * Math.PI) / 180;
+  const FOLD_ANGLE = (76 * Math.PI) / 180;
 
   /* A six-panel door leaf (three panels on the narrow leaf of a folding door), centered on its
      width, standing on the floor and cut off at height `cut`. */
-  function doorLeaf(w, h, cut) {
+  function doorLeaf(w, h, cut, M) {
     const parts = [];
     const add = (a, b, z0, z1, t) => {
       const top = Math.min(z1, cut);
@@ -32,6 +33,14 @@ import { boxRect, cyl, FACING, frontPanel, mesh, shapeFrom } from './shapes';
     rails.forEach(([a, b]) => add(-hw + stile, hw - stile, a, b, 0.126));
     const spans = cols === 2 ? [[-hw + stile, -muntin / 2], [muntin / 2, hw - stile]] : [[-hw + stile, hw - stile]];
     for (let i = 0; i < 3; i++) spans.forEach(([a, b]) => add(a + 0.12, b - 0.12, rails[i][1] + 0.12, rails[i + 1][0] - 0.12, 0.108));
+    if (cut < h) {
+      // cut low with the wall: the top is one flat face in the color of the wall tops
+      const g = new T.BoxGeometry(w, 0.02, 0.132);
+      g.translate(0, cut + 0.005, 0);
+      const c = M.cap.color, d = M.door.color, n = g.attributes.position.count;
+      g.setAttribute('color', new T.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => (i % 3 === 0 ? c.r / d.r : i % 3 === 1 ? c.g / d.g : c.b / d.b)), 3));
+      parts.push(g);
+    }
     const geo = mergeGeometries(parts, false);
     parts.forEach((g) => g.dispose());
     return geo;
@@ -67,6 +76,12 @@ import { boxRect, cyl, FACING, frontPanel, mesh, shapeFrom } from './shapes';
       const at = (s, off = 0) => [ax + ux * s + nx * off, ay + uy * s + ny * off];
 
       function piece(s0, s1, z0, z1, thick, mat, off = 0, cast = true) {
+        // Trim and window frames cut through at the wall's height finish a hair below it, with a
+        // top in the same color. Level with it, the two would flicker through each other.
+        if (z1 > H && H < fullH && (mat === M.trim || mat === M.frame)) {
+          z1 = H - 0.015;
+          mat = capMats(mat);
+        }
         z1 = Math.min(z1, H);
         if (s1 - s0 <= 0.001 || z1 - z0 <= 0.001) return null;
         const g = new T.BoxGeometry(s1 - s0, z1 - z0, thick);
@@ -213,6 +228,7 @@ import { boxRect, cyl, FACING, frontPanel, mesh, shapeFrom } from './shapes';
             const g = new T.Group();
             const pl = s1 - s0;
             const add = (a, b, z0, z1, th, mat) => {
+              if (z1 > H && H < fullH) { z1 = H - 0.015; if (mat === M.frame) mat = capMats(mat); }
               const m = mesh(new T.BoxGeometry(b - a, Math.min(z1, H) - z0, th), mat, mat !== M.glass);
               m.position.set((a + b) / 2 - pl / 2, (z0 + Math.min(z1, H)) / 2, 0);
               if (Math.min(z1, H) - z0 > 0.001) g.add(m);
@@ -274,17 +290,20 @@ import { boxRect, cyl, FACING, frontPanel, mesh, shapeFrom } from './shapes';
           const sw = o.swing || 1;
           const pivots = [];
           leaves.forEach((lf) => {
-            const hp = at(lf.hs);
+            // hung on the face of the wall it opens toward, just clear of the jamb
+            const hp = at(lf.hs + lf.dir * 0.075, sw * (t / 2 - 0.05));
+            const lw = lf.lw - (o.double ? 0.09 : 0.15);
             const ldx = ux * lf.dir, ldy = uy * lf.dir;
             const th0 = -Math.atan2(ldy, ldx);
-            let th1 = th0 + OPEN_ANGLE;
-            if (Math.cos(th1) * nx * sw + -Math.sin(th1) * ny * sw < 0) th1 = th0 - OPEN_ANGLE;
+            const angle = o.bifold ? FOLD_ANGLE : OPEN_ANGLE;
+            let th1 = th0 + angle;
+            if (Math.cos(th1) * nx * sw + -Math.sin(th1) * ny * sw < 0) th1 = th0 - angle;
             const pivot = new T.Group();
             pivot.position.set(hp[0], 0, hp[1]);
-            const lh = Math.min(head - 0.03, H);
+            const lh = Math.min(head - 0.03, H < fullH ? H - 0.03 : H);
             const parts = [];
             const hang = (parent, lw, handle) => {
-              const leaf = mesh(doorLeaf(lw - 0.05, head - 0.03, lh), M.door);
+              const leaf = mesh(doorLeaf(lw - (o.bifold ? 0.02 : 0), head - 0.03, lh, M), M.door);
               leaf.position.set(lw / 2, 0, 0);
               parent.add(leaf);
               parts.push(leaf);
@@ -311,12 +330,12 @@ import { boxRect, cyl, FACING, frontPanel, mesh, shapeFrom } from './shapes';
             };
             let fold = null;
             if (o.bifold) {
-              hang(pivot, lf.lw / 2, false);
+              hang(pivot, lw / 2, false);
               fold = new T.Group();
-              fold.position.x = lf.lw / 2;
-              hang(fold, lf.lw / 2, true);
+              fold.position.x = lw / 2;
+              hang(fold, lw / 2, true);
               pivot.add(fold);
-            } else hang(pivot, lf.lw, true);
+            } else hang(pivot, lw, true);
             target.add(pivot);
             pivots.push({ pivot, th0, th1, parts, fold });
           });
@@ -330,7 +349,7 @@ import { boxRect, cyl, FACING, frontPanel, mesh, shapeFrom } from './shapes';
                 all.forEach((p) => {
                   p.pivot.rotation.y = p.th0 + (p.th1 - p.th0) * v;
                   // the second half of a folding door doubles back along the first
-                  if (p.fold) p.fold.rotation.y = -1.93 * (p.th1 - p.th0) * v;
+                  if (p.fold) p.fold.rotation.y = -2 * (p.th1 - p.th0) * v;
                 });
               }
             };
@@ -349,7 +368,7 @@ import { boxRect, cyl, FACING, frontPanel, mesh, shapeFrom } from './shapes';
 
       const entry = {
         full: new T.Group(), cut: new T.Group(), hung: new T.Group(),
-        mid, n: [nx, ny], ext: !!w.ext, out: front === back ? 0 : front ? -1 : 1, up: true
+        a: w.a, b: w.b, mid, n: [nx, ny], ext: !!w.ext, k: 1, out: front === back ? 0 : front ? -1 : 1, up: true
       };
       H = fullH; target = entry.full; first = true;
       run();
@@ -668,21 +687,43 @@ import { boxRect, cyl, FACING, frontPanel, mesh, shapeFrom } from './shapes';
     mergeStatic(fx, keep);
     mergeStatic(ceiling, keep);
 
+    // A wall on its way up or down is its full-height version squashed; what hangs on it waits
+    // until it stands.
+    const pose = (w) => {
+      const low = cutH / fullH, e = w.k * w.k * (3 - 2 * w.k);
+      w.full.visible = w.k > 0;
+      w.full.scale.y = w.k === 1 ? 1 : low + (1 - low) * e;
+      w.cut.visible = w.k === 0;
+      w.hung.visible = w.k === 1 && !!w.showHung;
+    };
+
     return {
       root, ceiling, doors, clickables, colliders, lights, walls, fixtures: fx,
-      // Shows each wall at full height or cut low, as `up(wall)` decides. True if anything changed.
-      setWalls(up, hung = true) {
+      // Shows each wall at full height or cut low, as `up(wall)` decides. True if anything
+      // changed. With `glide` the walls rise and sink over the next stepWalls calls.
+      setWalls(up, hung = true, glide = false) {
         let changed = false;
         walls.forEach((w) => {
           const want = !!up(w);
-          const showHung = want && hung;
-          if (w.up !== want || w.full.visible !== want || w.hung.visible !== showHung) changed = true;
+          if (w.up !== want || w.showHung !== (want && hung)) changed = true;
           w.up = want;
-          w.full.visible = want;
-          w.cut.visible = !want;
-          w.hung.visible = showHung;
+          w.showHung = want && hung;
+          if (!glide) w.k = want ? 1 : 0;
+          pose(w);
         });
         return changed;
+      },
+      // Moves rising and sinking walls along by dt seconds. True while any is still moving.
+      stepWalls(dt) {
+        let moving = false;
+        walls.forEach((w) => {
+          const goal = w.up ? 1 : 0;
+          if (w.k === goal) return;
+          w.k = goal ? Math.min(1, w.k + dt * 5) : Math.max(0, w.k - dt * 5);
+          pose(w);
+          moving = true;
+        });
+        return moving;
       }
     };
   }
