@@ -2,7 +2,8 @@
    change it through the actions below. */
 import { createStore } from 'zustand/vanilla';
 import { useStore } from 'zustand';
-import { BUILTIN_ITEMS, BUILTIN_PLANS, STARTING_LAYOUTS } from '../data';
+import { BUILTIN_ITEMS, BUILTIN_PLANS, STARTING_LAYOUTS, TURNED } from '../data';
+import { mirrorEntries } from '../model/mirror';
 import type { Catalog } from '../model/catalog';
 import { mergeCatalog, ownItemId, specFor, swapOptions } from '../model/catalog';
 import { rotateAbout } from '../model/geometry';
@@ -891,6 +892,34 @@ function ensureLayout(): void {
   set({ layouts, layoutId, seeded: { ...s.seeded, [s.planId]: seeds.map((p) => p.id) }, past: [], future: [] });
 }
 
+/**
+ * Copies arrangements saved on B1 to the mirrored B1, once: only while the mirrored plan has
+ * none of its own. The originals stay where they are. Opens the mirrored plan too, unless the
+ * address asks for a particular one. True if it copied anything.
+ */
+function carryToTurnedPlan(): boolean {
+  const s = getState();
+  const { from, to, seedId } = TURNED;
+  const all = Object.values(s.layouts);
+  const old = all.filter((l) => l.planId === from.id);
+  if (!old.length || all.some((l) => l.planId === to.id)) return false;
+  const layouts = { ...s.layouts };
+  const active = prefs.get('layout:' + from.id, '');
+  old.forEach((l) => {
+    const entries = mirrorEntries(from, cloneEntries(l.entries)).map((e) => (e.id ? { ...e, id: seedId(e.id) } : e));
+    const copy = { ...newLayout(to.id, l.name, entries), updatedAt: l.updatedAt };
+    layouts[copy.id] = copy;
+    if (l.id === active) prefs.set('layout:' + to.id, copy.id);
+  });
+  const seeded = { ...s.seeded, [to.id]: (s.seeded[from.id] || []).map(seedId) };
+  set({ layouts, seeded });
+  if (!urlOption('plan') && s.planId === from.id) {
+    set({ planId: to.id });
+    prefs.set('plan', to.id);
+  }
+  return true;
+}
+
 /* ---------- start-up and saving ---------- */
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let saving = false;
@@ -912,17 +941,20 @@ export async function initStore(): Promise<void> {
       items
     });
   }
+  const carried = carryToTurnedPlan();
   ensureLayout();
   set({ ready: true });
 
   if (fresh || saving) return;
   saving = true;
+  const save = () => {
+    const now = getState();
+    void saveLibrary({ layouts: now.layouts, seeded: now.seeded, ownItems: now.ownItems, overrides: now.overrides, presets: now.presets });
+  };
+  if (carried) save();
   store.subscribe((s, prev) => {
     if (s.layouts === prev.layouts && s.seeded === prev.seeded && s.ownItems === prev.ownItems && s.overrides === prev.overrides && s.presets === prev.presets) return;
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      const now = getState();
-      void saveLibrary({ layouts: now.layouts, seeded: now.seeded, ownItems: now.ownItems, overrides: now.overrides, presets: now.presets });
-    }, 400);
+    saveTimer = setTimeout(save, 400);
   });
 }

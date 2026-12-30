@@ -8,7 +8,11 @@ import { mirrorLayout } from '../model/mirror';
 import { portofinoB1, portofinoB1Tour } from './plans/portofino-b1';
 import { sample1Bed } from './plans/sample-1bed';
 
-export const BUILTIN_PLANS: Plan[] = [portofinoB1, portofinoB1Tour, sample1Bed];
+/** The first is the one the app opens on: our unit is the mirrored B1. */
+export const BUILTIN_PLANS: Plan[] = [portofinoB1Tour, portofinoB1, sample1Bed];
+
+/** Arrangements saved on the drawing's B1 before the mirrored one existed carry over to it. */
+export const TURNED = { from: portofinoB1, to: portofinoB1Tour, seedId: (id: string) => id.replace('b1-', 'b1t-') };
 
 /** The real pieces first (picked out, then secondhand listings), then the generic stand-ins. */
 export const BUILTIN_ITEMS: CatalogItem[] = [...ours, ...listings, ...basics, ...midcentury];
@@ -29,7 +33,7 @@ const B1_LAYOUT: SeedEntry[] = [
 
 export const STARTING_LAYOUTS: Record<string, SeedEntry[]> = {
   'portofino-b1': B1_LAYOUT,
-  'portofino-b1-tour': mirrorLayout(portofinoB1, B1_LAYOUT, (id) => id.replace('b1-', 'b1t-')),
+  'portofino-b1-tour': mirrorLayout(portofinoB1, B1_LAYOUT, TURNED.seedId),
   'sample-1bed': [
     { id: 's1-bed', item: 'cb2-drommen-queen', x: 25.85, y: 6.5, rot: -90 },
     { id: 's1-sofa', item: 'offerup-curved-boucle-sofa', x: 2.6, y: 6.0, rot: 90 },

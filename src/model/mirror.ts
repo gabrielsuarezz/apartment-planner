@@ -1,6 +1,6 @@
 /* The same home built the other way round. Apartment buildings pair their units back to back,
    so a floor plan and the unit you tour are often mirror images of each other. */
-import type { Facing, Plan, Pt, SeedEntry } from './types';
+import type { Entry, Facing, Plan, Pt, SeedEntry } from './types';
 
 const flipSide = (s: Facing): Facing => (s === 'e' ? 'w' : s === 'w' ? 'e' : s);
 const sides = (list?: Facing[]) => list?.map(flipSide);
@@ -69,8 +69,13 @@ export function mirrorPlan(plan: Plan, over: Partial<Plan> & Pick<Plan, 'id' | '
   };
 }
 
-/** A starting layout moved to the mirrored plan: pieces swap sides and turn the other way. */
-export function mirrorLayout(plan: Plan, seeds: SeedEntry[], id: (id: string) => string): SeedEntry[] {
+/** Placed pieces moved to the mirrored plan: they swap sides and turn the other way. */
+export function mirrorEntries<E extends Pick<Entry, 'x' | 'rot'>>(plan: Pick<Plan, 'outline'>, entries: E[]): E[] {
   const sum = mirrorSum(plan);
-  return seeds.map((s) => ({ ...s, id: id(s.id), x: Math.round((sum - s.x) * 1000) / 1000, rot: s.rot === 180 || !s.rot ? s.rot : -s.rot }));
+  return entries.map((e) => ({ ...e, x: Math.round((sum - e.x) * 1000) / 1000, rot: e.rot === 180 || !e.rot ? e.rot : -e.rot }));
+}
+
+/** A starting layout moved to the mirrored plan, with ids of its own. */
+export function mirrorLayout(plan: Plan, seeds: SeedEntry[], id: (id: string) => string): SeedEntry[] {
+  return mirrorEntries(plan, seeds).map((s) => ({ ...s, id: id(s.id) }));
 }

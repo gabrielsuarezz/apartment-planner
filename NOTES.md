@@ -228,6 +228,9 @@ https://my.matterport.com/show/?m=byYBCxS6f6b&brand=0
   the drawing, `portofino-b1-tour` ("B1 mirrored") like the tour; the second is made from the
   first by `mirrorPlan`, so edit only the first. The front door is at the end of the hall,
   not in the dining nook, where the first trace had it.
+- Our unit is the mirrored one (laundry on the left as you come in), so the app opens on it.
+  Arrangements saved on `portofino-b1` before it existed are copied over, turned around
+  (`carryToTurnedPlan` in the store); the originals stay on `portofino-b1`.
 - The slider's blinds are drawn open and the window blinds are up, so the view shows.
 - When a plan's walls are corrected, `rehung` (layout.ts) moves saved TVs and pictures back to
   the wall face as layouts load. Furniture on the floor stays where it was put.
@@ -297,7 +300,6 @@ Next:
   sculpture and the wave rug; headboard height of the pleated bed; height of the fluted table.
 - Sold, kept for reference: the LOKALT rug and the Crosley record player.
 - Swivel chair dimensions are estimates.
-- Which way round the actual unit is: like the leasing drawing, or mirrored like the tour.
 - The balcony's real size, and the laundry and bath ceiling heights, on move-in day.
 - B1's compass orientation is unknown; the sun is aimed through the windows for looks.
 - Layouts are saved per device (in each browser) until stage 6, so the live site and the

@@ -264,3 +264,38 @@ test('doors, measuring and views respond', async ({ page }) => {
   await page.waitForTimeout(800);
   expect(problems).toEqual([]);
 });
+
+test('opens on the mirrored B1, bringing arrangements saved on the other one along', async ({ page }) => {
+  // an arrangement saved on the drawing's B1, as every browser had before the mirrored plan
+  await open(page, 'view=plan&tray=0&plan=portofino-b1');
+  await page.evaluate(() => {
+    const { actions, store } = (window as any).__app;
+    const s = store.getState();
+    const find = (item: string) => s.layouts[s.layoutId].entries.find((e: any) => e.item === item).uid;
+    actions.select(find('secretlab-titan-evo'));
+    actions.removeSelected();
+    actions.select(find('offerup-curved-boucle-sofa'));
+    actions.rotateSelected(90);
+  });
+  await page.waitForTimeout(900);
+  const before = await entries(page);
+  expect(before).toHaveLength(6);
+
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(e.message));
+  for (let visit = 0; visit < 2; visit++) {
+    await page.goto('/?view=plan&tray=0');
+    await page.waitForFunction(() => !!(window as any).__planner);
+    await page.waitForTimeout(1200);
+    expect(await state(page, 'planId')).toBe('portofino-b1-tour');
+    const after = await entries(page);
+    // the chair that was removed stays removed
+    expect(after.map((e) => e.item)).toEqual(before.map((e) => e.item));
+    after.forEach((e, i) => expect(e.x).toBeCloseTo(37.45 - before[i].x, 2));
+    await expect(page.locator('#layout-select option')).toHaveCount(1);
+  }
+  await page.locator('#plan-select').selectOption('portofino-b1');
+  await page.waitForTimeout(800);
+  expect((await entries(page)).map((e) => e.x)).toEqual(before.map((e) => e.x));
+  expect(problems).toEqual([]);
+});

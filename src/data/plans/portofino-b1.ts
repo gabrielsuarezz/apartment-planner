@@ -33,7 +33,7 @@ export const portofinoB1: Plan = {
   ceiling: 9.15,
   doorHeight: 6.75,
   source: 'https://my.matterport.com/show/?m=byYBCxS6f6b&brand=0',
-  note: 'Laid out like the leasing drawing and measured from the 3D tour, to about an inch on walls and openings. The balcony is estimated. Units come in both directions, so pick the version that matches yours.',
+  note: 'Laid out like the leasing drawing, with the laundry on the right as you come in. Measured from the 3D tour to about an inch on walls and openings. The balcony is estimated.',
 
   outline: [[0.32, 1.15], [14.1, 1.15], [14.1, 7.86], [27.3, 7.86], [27.3, 8.96], [38.71, 8.96], [38.71, 34.39], [8.64, 34.39], [8.64, 33.87], [-0.74, 33.87], [-0.74, 28.41], [-1.26, 28.41], [-1.26, 24.08], [0.32, 24.08]],
 
@@ -237,5 +237,5 @@ export const portofinoB1: Plan = {
 export const portofinoB1Tour: Plan = mirrorPlan(portofinoB1, {
   id: 'portofino-b1-tour',
   name: 'B1 mirrored',
-  note: 'The way round the 3D tour shows it, measured from that tour to about an inch on walls and openings. The balcony is estimated. Units come in both directions, so pick the version that matches yours.'
+  note: 'The way round the 3D tour shows it, with the laundry on the left as you come in. Measured from that tour to about an inch on walls and openings. The balcony is estimated.'
 });
