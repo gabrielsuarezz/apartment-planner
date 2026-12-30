@@ -1,4 +1,6 @@
+import { ShaderChunk } from 'three';
 import { describe, expect, it } from 'vitest';
+import '../../src/engine/lamps';
 import type { Catalog } from '../../src/model/catalog';
 import { lampGlow, lampLights, nearestLamps } from '../../src/model/lighting';
 import type { Entry, Spec } from '../../src/model/types';
@@ -51,5 +53,12 @@ describe('nearestLamps', () => {
     const lights = [1, 9, 4, 6].map((x) => ({ uid: `l${x}`, x, y: 0, z: 5, kind: 'lamp' as const }));
     expect(nearestLamps(lights, 5, 0, 2).map((l) => l.uid).sort()).toEqual(['l4', 'l6']);
     expect(nearestLamps(lights, 0, 0, 9)).toHaveLength(4);
+  });
+});
+
+describe('soft lights', () => {
+  it('still finds the three.js falloff it replaces, so an upgrade cannot quietly undo it', () => {
+    expect(ShaderChunk.lights_pars_begin).toContain('lightDistance * lightDistance');
+    expect(ShaderChunk.lights_pars_begin).not.toContain('max( pow( lightDistance, decayExponent ), 0.01 )');
   });
 });

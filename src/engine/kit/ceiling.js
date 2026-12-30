@@ -11,8 +11,10 @@
   The body runs from elev to elev + h, and a cord rises from its top to a small canopy against
   the ceiling. Glowing parts (bulbs, diffusers, lit linings, opal glass) cast no shadow.
 
-  params: style (drum | globe | dome | cone | sputnik | saucer | linear). A sputnik is a metal
-  hub with arms radiating to bare bulbs; a saucer a wide, flattened opal shade. A linear light is a slim bar lit from
+  params: style (drum | globe | dome | cone | sputnik | saucer | planets | linear). A sputnik is a metal
+  hub with arms radiating to bare bulbs; a saucer a wide, flattened opal shade; planets six
+  painted metal globes on rods that tip up and down in turn, each with its own finish (green, teal,
+  purple, sky, yellow, red). A linear light is a slim bar lit from
   below, or with shades (2 to 8) a row of small shades on a rail, shaped by shade (drum | globe
   | dome | cone).
   finishes: shade, metal (cord, canopy and hardware). A globe's shade color is its glass, lit
@@ -26,7 +28,7 @@ import { clearGlass } from './tabletop.js';
 /** Cord drawn above the fixture when there is no ceiling to reach (thumbnails, the gallery). */
 const SHORT_CORD = 18;
 const CANOPY = { r: 2.5, h: 1 };
-const SHADE = { drum: 'fabric:#ece6d9:linen', globe: 'paper:#f6f2ea', dome: 'metal:black', cone: 'metal:black', sputnik: 'metal:brass', saucer: 'paper:#f6f2ea', linear: 'metal:black' };
+const SHADE = { drum: 'fabric:#ece6d9:linen', globe: 'paper:#f6f2ea', dome: 'metal:black', cone: 'metal:black', sputnik: 'metal:brass', saucer: 'paper:#f6f2ea', planets: 'metal:white', linear: 'metal:black' };
 
 const made = new Map();
 // A material made here rather than from a finish description, shared by key. Do not modify.
@@ -188,7 +190,34 @@ function saucer(g, m, x, z, y0, y1, R) {
   return y1;
 }
 
-const SHAPES = { drum, globe, dome, cone, sputnik, saucer };
+const PLANETS = [['green', '#3f9a5c'], ['teal', '#1f86a3'], ['purple', '#4f3a8c'], ['sky', '#8cc9e2'], ['yellow', '#eda51f'], ['red', '#d6262b']];
+// Six painted globes on rods from one hub, every other one tipped up. Each globe is cut open where
+// it faces out and down, white inside, with the bulb showing.
+function planets(g, m, x, z, y0, y1, R) {
+  const cy = (y0 + y1) / 2, r = Math.min(3.1, (y1 - y0) * 0.24), lift = (y1 - y0) / 2 - r, reach = R - r;
+  cyl(g, 0.9, 0.9, 1.9, m.metal, x, cy - 0.95, z, 24);
+  PLANETS.forEach(([name, color], k) => {
+    const a = -Math.PI / 3 + (k * Math.PI) / 3 + 0.12, s = k % 2 ? -1 : 1;
+    const out = V(Math.cos(a), 0, Math.sin(a)), at = V(x + out.x * reach, cy + s * lift, z + out.z * reach);
+    const from = V(x, cy, z), dir = at.clone().sub(from).normalize();
+    rod(g, from, at.clone().addScaledVector(dir, -r + 0.2), 0.26, 0.26, m.metal, 12);
+    // a white collar where the rod meets the globe
+    const neck = at.clone().addScaledVector(dir, -r * 0.98);
+    rod(g, neck.clone().addScaledVector(dir, -0.35), neck.clone().addScaledVector(dir, 0.6), 0.75, 1.15, m.metal, 20);
+    const face = out.clone().multiplyScalar(0.75).add(V(0, -0.66, 0)).normalize();
+    const turn = new T.Quaternion().setFromUnitVectors(V(0, -1, 0), face);
+    const cut = Math.PI * 0.76;
+    const ball = add(g, new T.SphereGeometry(r, 40, 24, 0, Math.PI * 2, 0, cut), finish((m.colors && m.colors[name]) || `paint:${color}:gloss`), at.x, at.y, at.z);
+    ball.quaternion.copy(turn);
+    const inside = glowing(add(g, new T.SphereGeometry(r - 0.08, 32, 18, 0, Math.PI * 2, 0, cut), lit('#fbf6ec', T.BackSide), at.x, at.y, at.z));
+    inside.quaternion.copy(turn);
+    glowing(add(g, new T.SphereGeometry(r * 0.42, 18, 12), bulb(), at.x + face.x * r * 0.3, at.y + face.y * r * 0.3, at.z + face.z * r * 0.3));
+  });
+  rod(g, V(x, cy, z), V(x, y1, z), 0.3, 0.3, m.metal, 12);
+  return y1;
+}
+
+const SHAPES = { drum, globe, dome, cone, sputnik, saucer, planets };
 
 // A cord from `from` up to a canopy against the ceiling.
 function hang(g, metal, x, z, from, ceiling, r = 0.11) {
@@ -235,11 +264,11 @@ export function pendant(spec) {
   const shape = SHAPES[opt(p, 'shade', 'dome')] ? opt(p, 'shade', 'dome') : 'dome';
   const row = style === 'linear' && opt(p, 'shades', 0) > 0;
   const shadeDesc = (spec.finish && spec.finish.shade) || SHADE[row ? shape : style];
-  const m = { shade: shadeMat(shadeDesc), shadeDesc, metal: part(spec, 'metal', 'metal:black') };
+  const m = { shade: shadeMat(shadeDesc), shadeDesc, metal: part(spec, 'metal', 'metal:black'), colors: spec.finish };
   const y0 = spec.elev != null ? spec.elev : 84;
   const y1 = y0 + spec.h;
   const ceiling = spec.ceilingIn != null ? Math.max(spec.ceilingIn, y1 + CANOPY.h + 0.8) : y1 + SHORT_CORD + CANOPY.h + 0.7;
   if (style === 'linear') linear(g, m, spec.w, spec.d, y0, y1, ceiling, p, shape);
-  else hang(g, m.metal, 0, 0, SHAPES[style](g, m, 0, 0, y0, y1, Math.min(spec.w, spec.d) / 2), ceiling);
+  else hang(g, m.metal, 0, 0, SHAPES[style](g, m, 0, 0, y0, y1, Math.min(spec.w, spec.d) / 2), ceiling, style === 'planets' ? 0.3 : 0.11);
   return g;
 }

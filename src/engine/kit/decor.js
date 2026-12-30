@@ -2,6 +2,7 @@
    Inches, origin at the center of the footprint on the floor, back toward -z. Wall pieces are
    built around spec.elev, the height of their center. */
 import * as T from 'three';
+import { kvartett, saucerlamp } from './finds.js';
 import { finish, finishColor, part } from './finishes.js';
 import { box, canvasTex, clamp, cyl, opt, rod, seeded, soft, V } from './parts.js';
 
@@ -25,8 +26,9 @@ function printed(key, w, h, draw, roughness = 0.95) {
 /*
   Rug. Lies flat, half an inch thick.
   params: shape (rect | round), pattern (solid | border | stripe | grid | medallion | diamond |
-          atomic | scallop). The last three are mid-century: a diamond lattice, scattered
-          starbursts, and rows of overlapping arcs.
+          atomic | scallop | waves). Diamond, atomic and scallop are mid-century: a lattice,
+          scattered starbursts, and rows of overlapping arcs. Waves are carved lines that bend
+          together, like raked sand.
   finishes: body, accent.
 */
 export function rug(spec) {
@@ -100,6 +102,20 @@ export function rug(spec) {
           c.beginPath(); c.arc(x, y, rr * 0.55, Math.PI, 0); c.stroke();
         }
       }
+    } else if (pattern === 'waves') {
+      const S = Math.min(w, h);
+      c.lineWidth = S * 0.0095;
+      c.globalAlpha = 0.9;
+      for (let y = -h * 0.5; y < h * 1.5; y += S * 0.026) {
+        c.beginPath();
+        for (let i = 0; i <= 60; i++) {
+          const x = (i / 60) * w, f = i / 60;
+          const yy = y + S * (0.2 * Math.sin(f * 5.2 + y / (h * 0.62)) + 0.09 * Math.sin(f * 9 - y / (h * 0.4)));
+          if (i) c.lineTo(x, yy); else c.moveTo(x, yy);
+        }
+        c.stroke();
+      }
+      c.globalAlpha = 1;
     } else if (pattern === 'medallion') {
       c.lineWidth = w * 0.012;
       c.strokeRect(w * 0.05, w * 0.05, w - w * 0.1, h - w * 0.1);
@@ -137,14 +153,17 @@ export function rug(spec) {
 }
 
 /*
-  Lamp. params: style (floor | arc | tripod | table | mushroom), shade (drum | cone | globe).
+  Lamp. params: style (floor | arc | tripod | table | mushroom, or lobster | kvartett, two real
+  lamps modeled in finds.js), shade (drum | cone | globe).
   A mushroom lamp is a table lamp with a domed shade on a slim stem; its shade is often glass
   or glazed ceramic.
   finishes: base, shade, and stem for an arc lamp (it follows a metal shade, or is black).
 */
 export function lamp(spec) {
-  const g = new T.Group();
   const p = spec.params || {};
+  if (p.style === 'lobster') return saucerlamp(spec);
+  if (p.style === 'kvartett') return kvartett(spec);
+  const g = new T.Group();
   const W = spec.w, D = spec.d, H = spec.h;
   const style = opt(p, 'style', H > 40 ? 'floor' : 'table');
   const shadeStyle = opt(p, 'shade', 'drum');
@@ -383,7 +402,8 @@ export function art(spec) {
 
 /*
   Mirror. On a wall (spec.elev is the center height) or leaning on the floor.
-  params: shape (rect | round | arch | sunburst), lean (true for a floor mirror).
+  params: shape (rect | round | arch | sunburst), lean (true for a floor mirror), stand (a black strut
+  behind it, for one that stands away from the wall).
   A sunburst is a small round mirror ringed with metal rays, the overall size taken to the ray tips.
 */
 export function mirror(spec) {
@@ -449,6 +469,12 @@ export function mirror(spec) {
     const tilt = Math.asin(clamp((D - 1) / H, 0, 0.3));
     inner.position.set(0, (H / 2) * Math.cos(tilt), -D / 2 + 0.5 + (H / 2) * Math.sin(tilt));
     inner.rotation.x = -tilt;
+    if (opt(p, 'stand', false)) {
+      // a U-shaped strut hinged two thirds of the way up the back
+      const up = H * 0.62, zAt = -D / 2 + 0.5 + (H - up) * Math.sin(tilt) - 0.6, w = W * 0.3, steel = finish('metal:black');
+      [-1, 1].forEach((s) => rod(g, V(s * w, up * Math.cos(tilt), zAt), V(s * w, 0.4, -D / 2 + 0.4), 0.35, 0.35, steel, 8));
+      rod(g, V(-w, 0.4, -D / 2 + 0.4), V(w, 0.4, -D / 2 + 0.4), 0.35, 0.35, steel, 8);
+    }
   } else {
     inner.position.set(0, spec.elev != null ? spec.elev : 60, -D / 2 + 0.4);
   }

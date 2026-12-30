@@ -36,6 +36,9 @@ export function lampGlow(spec: Spec): { along: number; up: number } | null {
     const sr = Math.min(8, spec.d / 2);
     return { along: spec.w / 2 - sr, up: H * 0.87 - 7 * 0.55 };
   }
+  // the two real lamps in engine/kit/finds: a wide saucer at the left end, and a tall glass shade
+  if (style === 'lobster') return { along: -spec.w / 2 + (13.6 * spec.d) / 28, up: H * 0.77 };
+  if (style === 'kvartett') return { along: 0, up: H * 0.75 };
   const shade = style === 'table' || style === 'mushroom' ? clamp(H * 0.38, 5, 14) : style === 'tripod' ? clamp(H * 0.2, 8, 14) : clamp(H * 0.17, 8, 13);
   return { along: 0, up: H - shade * 0.55 };
 }

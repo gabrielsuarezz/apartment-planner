@@ -48,7 +48,7 @@ through the same actions.
   from, and which lamps get one), `units.ts`.
 - `src/data/`: what ships with the app. `plans/` (one file per floor plan, in feet),
   `catalog/ours.ts` (the real pieces we have picked, in inches), `catalog/listings.ts`
-  (secondhand couches and beds we are considering), `catalog/basics.ts`
+  (secondhand furniture and decor we are considering), `catalog/basics.ts`
   (generic stand-ins at typical sizes), `catalog/midcentury.ts` (a mid-century modern
   collection of stand-ins, each with a "Look for" shopping note), `index.ts` (registers plans and items, and holds
   each plan's starting layout).
@@ -66,8 +66,9 @@ through the same actions.
   `seating.js`, `surfaces.js` (beds, tables, storage), `decor.js` (rugs, lamps, plants,
   art, mirrors, curtains), `tabletop.js` (vases, books, bowls, candles, small plants),
   `ceiling.js` (pendant lights), `plump.js` (a rounded box that can swell, lean and dimple,
-  for cushions and boards), `listings.js` (the listing couches and beds), `index.js` (the list
-  of builders).
+  for cushions and boards), `listings.js` (the listing couches and beds), `finds.js` (the other
+  listings: shelves, cabinets, tables, lamps, wall art, a rug, a record player), `index.js`
+  (the list of builders).
 - `src/ui/`: React panels. `App.tsx`, `panels.tsx`, `CatalogTray.tsx`, `Inspector.tsx`,
   `PieceEditor.tsx` (add or edit your own piece), `Presets.tsx` (the presets list, saving one,
   and the card while one is tried in a room), `ShoppingList.tsx`, `Gallery.tsx` (a contact sheet of every
@@ -152,13 +153,19 @@ puts it in a collection; `STYLES` in model/catalog.ts lists the collections.
 
 ## Secondhand listings
 
-`catalog/listings.ts` holds 11 couches, a matching ottoman and 5 queen beds from OfferUp and
-Facebook Marketplace, checked side by side with the sellers' photos in December 2026. They are
-real pieces, so they show under Ours and come first when swapping. Each has its price, a link
+`catalog/listings.ts` holds 39 pieces from OfferUp and Facebook Marketplace: 15 couches, 2
+ottomans, 6 queen beds, 3 coffee and side tables, 4 shelves, cabinets and dressers, 3 floor and
+table lamps, a chandelier, a wall sculpture, a mirror, 2 rugs and a record player. They were
+checked side by side with the sellers' photos in December 2026. They are real pieces, so they show under Ours and come first when swapping. Each has its price, a link
 and where its size came from. The site is public: leave out seller names, places and messages.
 
 `kit/listings.js` has four builders: `couch` (any sofa or sectional; its header lists the
-options), `duo` (the two-piece green one), `footstool` and `queenbed` (five `style`s).
+options), `duo` (the two-piece green one), `footstool` and `queenbed` (six `style`s).
+`kit/finds.js` has one builder per shape: `staggered` (the two geometric shelves), `cornercase`,
+`clothdrawers`, `lowtable`, `tubeart`, `patchrug`, `recordplayer` and the two real lamps.
+Named size buttons (`sizes`) stand a shelf up or lay it on its side, and open or close the
+record player. Throw pillows are tagged `userData.loose` so the size check skips them.
+
 `variantLabel` turns an item's variants from color swatches into named buttons: a reversible
 chaise's side, or the sleeper tucked in or pulled out. Fabric colors are a bit lighter than in
 the photos on purpose, because rooms darken them. `tests/unit/listings.test.ts` checks that
@@ -206,7 +213,7 @@ device. To ship a piece with the app instead:
 
 CB2 Drommen queen bed, IKEA STOCKHOLM oval coffee table, wall TVs in 55/65/75 in, curved
 boucle sofa and stacked swivel chair from an OfferUp listing (maker unknown, sizes
-estimated; now marked sold), Secretlab MAGNUS Pro desk and TITAN Evo chair. Candidates are under
+estimated; $850 and $350 on a moving-sale flyer, though the sofa's own listing is marked sold), Secretlab MAGNUS Pro desk and TITAN Evo chair. Candidates are under
 Secondhand listings above.
 
 ## Roadmap
@@ -233,7 +240,11 @@ Done:
   view changes, merged static meshes); a mid-century collection of about 50 pieces; custom
   colors by part on any kit-built piece.
 
-- Secondhand listings: 11 couches and 5 queen beds modeled from their photos.
+- Secondhand listings: 39 pieces modeled from their photos, couches and beds first, then
+  tables, shelves, lamps, wall art, a mirror, rugs and a record player.
+
+- Softer light close to a lamp or ceiling fixture at night (`lamps.ts` edits the three.js
+  falloff; a unit test fails if an upgrade changes the line it replaces).
 
 - Deployed: https://apartment-planner-plum.vercel.app/ from GitHub `main`.
 
@@ -250,6 +261,11 @@ Next:
   walnut platform bed (and whether it is a queen); chaise length and opened size of the brown
   sleeper; full width of the gray Kevin Charles and the orange East Side sofa; height of the
   Orlowski and the gray L-shape.
+- Also to ask: real width of the sage IKEA sofa (the seller says 111.5", IKEA's own is 89.75");
+  depth of the burnt orange sofa (24" is probably the seat); overall size of the gray
+  mid-century sofa, the blue chaise sectional, the brown ottoman, the corner cabinet, the wall
+  sculpture and the wave rug; headboard height of the pleated bed; height of the fluted table.
+- Sold, kept for reference: the LOKALT rug and the Crosley record player.
 - Swivel chair dimensions are estimates.
 - Real room dimensions from the leasing office would improve the B1 plan.
 - B1's compass orientation is unknown; the sun is aimed through the windows for looks.

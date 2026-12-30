@@ -16,6 +16,14 @@ export const LAMP_TUNE = {
   reach: 15
 };
 
+/* three.js treats a light as a single point, so a wall close to one blows out to a pinkish-white
+   patch. Here lights act as if they had some size: about a foot for lamps (falloff 2), two feet
+   for the ceiling fixtures (falloff 1). Across the room nothing much changes; up close it is a
+   soft glow. This edits the shared shader text, so it has to run before anything is drawn. */
+const FALLOFF = 'max( pow( lightDistance, decayExponent ), 0.01 )';
+const SOFT = 'pow( lightDistance * lightDistance + ( decayExponent > 1.5 ? 1.0 : 4.0 ), decayExponent * 0.5 )';
+T.ShaderChunk.lights_pars_begin = T.ShaderChunk.lights_pars_begin.replace(FALLOFF, SOFT);
+
 export function createLampPool(scene: T.Scene, max = 6) {
   const lights = Array.from({ length: max }, () => {
     // inverse-square falloff: a lamp lights its corner, not the whole room

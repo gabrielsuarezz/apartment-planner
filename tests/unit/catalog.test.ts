@@ -182,13 +182,15 @@ describe('swap options', () => {
   const sofas = ['offerup-curved-boucle-sofa', 'listing-green-boucle-sectional', 'listing-allmodern-mayme-blue', 'listing-brown-sleeper-sectional', 'listing-kevin-charles-grey',
     'listing-rtg-east-side-orange', 'listing-rtg-east-side-chaise-teal', 'listing-rtg-east-side-chaise-blue', 'listing-mercury-row-orlowski-blue',
     'listing-article-ceni-sofa', 'listing-west-elm-crosby-grey', 'listing-grey-l-shape',
+    'listing-ikea-sage-sofa', 'listing-mcm-gray-sofa', 'listing-mcm-burnt-orange-sofa', 'listing-blue-chaise-sectional',
     'basic-sofa-3', 'basic-sofa-apartment', 'basic-loveseat', 'basic-sectional-right', 'basic-sectional-left',
     'mcm-sofa-tufted', 'mcm-sofa-danish', 'mcm-loveseat', 'mcm-daybed'];
 
   it('offers the same kind of piece, itself included, real pieces first', () => {
     expect(ids(catalog['basic-loveseat'])).toEqual(sofas);
     expect(ids(catalog['offerup-curved-boucle-sofa'])).toEqual(sofas);
-    expect(ids(catalog['basic-coffee-round'])).toEqual(['ikea-stockholm-oval-walnut', 'basic-coffee-rect', 'basic-coffee-round', 'mcm-coffee-surfboard', 'mcm-coffee-glass', 'mcm-coffee-tulip']);
+    expect(ids(catalog['basic-coffee-round'])).toEqual(['ikea-stockholm-oval-walnut', 'listing-ikea-stockholm-used', 'listing-west-elm-reeve-oval', 'listing-fluted-round-table',
+      'basic-coffee-rect', 'basic-coffee-round', 'mcm-coffee-surfboard', 'mcm-coffee-glass', 'mcm-coffee-tulip']);
   });
   it('keeps to the category once it has two pieces', () => {
     expect(ids(catalog['secretlab-titan-evo'])).toEqual(['secretlab-titan-evo', 'basic-desk-chair']);
@@ -205,9 +207,9 @@ describe('swap options', () => {
     expect(ids(catalog['tv-4k-led'])).toEqual(['tv-4k-led']);
   });
   it('only offers pieces that live in the same place', () => {
-    // two of the three mirrors hang on a wall; the leaning one stands with the other floor decor
+    // the mirrors that hang on a wall, then the two that stand on the floor
     expect(ids(catalog['basic-mirror-arch'])).toEqual(['basic-mirror-round', 'basic-mirror-arch', 'mcm-sunburst']);
-    expect(ids(catalog['basic-mirror-floor'])).toEqual(['basic-plant-fiddle', 'basic-plant-palm', 'basic-plant-snake', 'basic-plant-bush', 'basic-mirror-floor', 'basic-person', 'basic-person-tall']);
+    expect(ids(catalog['basic-mirror-floor'])).toEqual(['listing-gold-arch-mirror', 'basic-mirror-floor']);
     const where = (id: string) => placementOf(catalog[id]);
     expect(ids(catalog['basic-vase-flowers'])).toEqual(expect.arrayContaining(['basic-vase-flowers', 'basic-books', 'basic-plant-small']));
     expect(ids(catalog['basic-vase-flowers']).every((id) => where(id) === 'surface')).toBe(true);

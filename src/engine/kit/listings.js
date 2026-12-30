@@ -21,6 +21,7 @@ function throwPillow(g, mat, size, x, y, z, { tilt = 0.35, turn = 0, roll = 0, t
     }
   });
   m.rotation.set(-tilt, turn, roll, 'YXZ');
+  m.userData.loose = true; // a corner may stand higher than the piece itself
   return m;
 }
 
@@ -85,7 +86,10 @@ function glow(g, w, h, mat, x, y, z, flat = false) {
     tee           how far the end cushions wrap around in front of the arms; teeChaise: only the chaise does
     back          'cushions' | 'tight'; backTop: height of the frame behind loose cushions;
                   backThick, cushionThick, cushionTop (when the frame stands above the cushions), lean, puff
-    channels      upright seams per section of a tight back; tufts [columns, rows]
+    channels      upright seams per section of a tight back; tufts [columns, rows]; with a tight back
+                  the tufts make a grid of buttons joined by faint creases
+    raked, rakedBack  how far the foot of each arm sits in from its front and back edges
+    piping        a cord this thick around the cushions
     baseInset     how far the base sits back under the cushions
     rail          a wooden rail under the upholstery, this tall; plinth: the same, as a wide wooden base
     legs          splay | taper | block | wedge | bar | none
@@ -113,6 +117,7 @@ export function couch(spec) {
   const inset = opt(p, 'baseInset', 0.8);
   const railH = opt(p, 'rail', 0) || opt(p, 'plinth', 0);
   const tee = opt(p, 'tee', 0);
+  const cord = opt(p, 'piping', 0), sewn = (axis) => (cord ? { r: cord, axis } : undefined);
 
   const zB = -D / 2, zSeat = zB + backT, zF = zB + bodyD;
   // where each arm stops: at the front, or short of it when a cushion wraps around
@@ -148,7 +153,7 @@ export function couch(spec) {
         const up = (v + 1) / 2;
         q.y = bottom + (q.y + (top - bottom) / 2) - (top - yTop(t)) * up;
         q.x += s * (W / 2 - thick / 2 - a.tuck * Math.pow(1 - up, a.ease));
-        q.z += zB + len / 2 - opt(p, 'raked', 0) * (1 - up) * (t + 1) / 2;
+        q.z += zB + len / 2 - opt(p, 'raked', 0) * (1 - up) * (t + 1) / 2 + opt(p, 'rakedBack', 0) * (1 - up) * (1 - t) / 2;
       }
     });
     if (capped) {
@@ -169,7 +174,7 @@ export function couch(spec) {
     const wrap = end && wraps(end) ? end : 0;
     const w = x1 - x0 - 0.35, d = z1 - zSeat + 1, zc = (z1 + zSeat - 2) / 2;
     plump(g, w, seatT, d, fab, (x0 + x1) / 2, seatH - seatT / 2, zc, {
-      r: opt(p, 'seatRound', 1.7), seg: [8, 2, wrap ? 26 : 8], puff: [0.15, 0.55 * puff, 0.5 * puff],
+      r: opt(p, 'seatRound', 1.7), pipe: sewn('y'), seg: [8, 2, wrap ? 26 : 8], puff: [0.15, 0.55 * puff, 0.5 * puff],
       warp: wrap ? (q, u) => { q.x += wrap * (a.w - 0.4) * smooth((q.z + zc - armEnd(wrap) - 0.1) / 1.4) * clamp((wrap * u + 1) / 2, 0, 1); } : undefined
     });
   };
@@ -184,8 +189,12 @@ export function couch(spec) {
     const x0 = xL - Math.min(1.5, a.w * 0.3), x1 = xR + Math.min(1.5, a.w * 0.3), w = x1 - x0, h = H - y0;
     const sections = opt(p, 'channels', 0);
     const row = seatH + (H - seatH) * 0.52;
+    const grid = !sections && tufts;
+    // buttons sit in the middle of equal columns, on rows spread over the back above the seat
+    const cols = grid ? Array.from({ length: tufts[0] }, (_, i) => w * ((i + 0.5) / tufts[0] - 0.5)) : [];
+    const lines = grid ? Array.from({ length: tufts[1] }, (_, i) => seatH + (H - seatH) * (0.24 + (0.56 * (i + 0.5)) / tufts[1])) : [];
     plump(g, w, h, backT + 1.5, fab, (x0 + x1) / 2, y0 + h / 2, zSeat - (backT + 1.5) / 2 + 1.7, {
-      r: 2, seg: [sections ? sections * 10 : 8, 18, 2], puff: [0, 0.3, 0.4],
+      r: 2, seg: [sections ? sections * 10 : grid ? tufts[0] * 8 : 8, grid ? 26 : 18, 2], puff: [0, 0.3, 0.4],
       warp: (q, u, v, t) => {
         q.z -= lean * 6 * Math.max(0, v) * (t > 0 ? 1 : 0.1) + 0.5;
         if (sections && t > 0) {
@@ -198,8 +207,18 @@ export function couch(spec) {
           q.z -= 0.6 * Math.exp(-((y - row) ** 2) / 1.6) * t;
           if (y > row) q.z += 0.5 * t; // the upper half is fuller than the lower
         }
+        if (grid && t > 0) {
+          const y = q.y + y0 + h / 2, dx = Math.min(...cols.map((c) => Math.abs(q.x - c))), dy = Math.min(...lines.map((l) => Math.abs(y - l)));
+          q.z -= (1.5 * Math.exp(-(dx * dx + dy * dy) / 4) + 0.45 * Math.exp(-(dx * dx) / 0.8) * (y > seatH ? 1 : 0)) * t;
+        }
       }
     });
+    lines.forEach((l) => cols.forEach((c) => {
+      const b = new T.Mesh(new T.SphereGeometry(0.55, 12, 8), fab);
+      b.scale.z = 0.5;
+      b.position.set((x0 + x1) / 2 + c, l, zSeat + 0.05 - lean * 6 * Math.max(0, ((l - y0) / h) * 2 - 1));
+      g.add(b);
+    }));
     if (sections) {
       for (let i = 1; i < sections; i++) {
         const b = new T.Mesh(new T.SphereGeometry(0.45, 12, 8), fab);
@@ -221,7 +240,7 @@ export function couch(spec) {
       const w = b1 - b0 - 0.4, dots = [];
       if (tufts) for (let c = 0; c < tufts[0]; c++) for (let r = 0; r < tufts[1]; r++) dots.push([w * ((c + 0.5) / tufts[0] - 0.5), h * ((r + 0.5) / tufts[1] - 0.5) * 0.9]);
       const m = plump(g, w, h, cushT, fab, (b0 + b1) / 2 + (k % 2 ? 0.1 : -0.1), seatH + h / 2 - 0.8, zSeat + cushT / 2 + (h / 2) * Math.sin(lean) * 0.45, {
-        r: opt(p, 'cushionRound', 2.2), seg: [tufts ? 26 : 10, tufts ? 16 : 8, 2], puff: [0.2, 0.35 * puff, 1.3 * puff],
+        r: opt(p, 'cushionRound', 2.2), pipe: sewn('z'), seg: [tufts ? 26 : 10, tufts ? 16 : 8, 2], puff: [0.2, 0.35 * puff, 1.3 * puff],
         warp: (q, u, v, t) => {
           dots.forEach(([dx, dy]) => { if (t > 0) q.z -= 1.1 * Math.exp(-((q.x - dx) ** 2 + (q.y - dy) ** 2) / 3.2) * t; });
           q.z += 0.5 * puff * -v * (t > 0 ? 1 : 0); // heavier toward the seat
@@ -285,7 +304,18 @@ export function footstool(spec) {
   const y0 = legH + plinth;
   if (plinth) plump(g, W - 2.4, plinth + 0.1, D - 2.4, part(spec, 'base', (spec.finish && spec.finish.legs) || 'wood:walnut'), 0, legH + plinth / 2, 0, { r: 0.3, seg: [1, 1, 1], grain: 'x' });
   plump(g, W - 0.8, H - cush - y0 + 0.4, D - 0.8, fab, 0, y0 + (H - cush - y0) / 2, 0, { r: 0.9, seg: [2, 1, 2] });
-  plump(g, W, cush, D, fab, 0, H - cush / 2 - 0.4, 0, { r: 1.7, seg: [8, 2, 8], puff: [0.3, 0.6, 0.3] });
+  const [tx, tz] = opt(p, 'tufts', [0, 0]), dots = [];
+  for (let i = 0; i < tx; i++) for (let k = 0; k < tz; k++) dots.push([W * ((i + 0.5) / tx - 0.5), D * ((k + 0.5) / tz - 0.5)]);
+  plump(g, W, cush, D, fab, 0, H - cush / 2 - 0.4, 0, {
+    r: 1.7, seg: tx ? [36, 2, 26] : [8, 2, 8], puff: [0.3, 0.6, 0.3],
+    warp: (q, u, v) => dots.forEach(([dx, dz]) => { if (v > 0) q.y -= v * (0.9 * Math.exp(-((q.x - dx) ** 2 + (q.z - dz) ** 2) / 3.5)); })
+  });
+  dots.forEach(([dx, dz]) => {
+    const b = new T.Mesh(new T.SphereGeometry(0.5, 12, 8), fab);
+    b.scale.y = 0.5;
+    b.position.set(dx, H - 0.95 + 0.6 * (1 - ((2 * dx) / W) ** 2) * (1 - ((2 * dz) / D) ** 2), dz);
+    g.add(b);
+  });
   const x = W / 2 - 4, z = D / 2 - 4;
   feet(g, opt(p, 'legs', 'taper'), [[-x, -z], [x, -z], [-x, z], [x, z]], legH, legMat);
   return g;
@@ -398,6 +428,8 @@ function slats(g, W, z0, z1, y) {
     floating  three overlapping boards lit from behind, a top shelf, and light under the frame
     leaning   two wide boards on tilted steel posts, steel bar at the foot
     slab      one wide board, deep rails with black corner brackets
+    pleated   a tall upholstered headboard with rounded corners, its cloth gathered in a fan of
+              fine pleats, over a low padded base
 */
 export function queenbed(spec) {
   const g = new T.Group();
@@ -406,6 +438,47 @@ export function queenbed(spec) {
   const wood = part(spec, 'frame', 'wood:walnut');
   const zB = -D / 2, zE = D / 2;
   const style = opt(p, 'style', 'slab');
+
+  if (style === 'pleated') {
+    const cloth = part(spec, 'headboard', 'fabric:#a3978a:velvet'), hbT = 4, zF = zB + hbT, bottom = 1, R = 11;
+    const base = opt(p, 'railHeight', 12), w = W;
+    plump(g, Math.min(W, 65), base - 1.5, D - hbT + 1, cloth, 0, 1.5 + (base - 1.5) / 2, zF + (D - hbT) / 2 - 0.5, { r: 1.2, seg: [3, 1, 4] });
+    plump(g, Math.min(W, 65) - 5, 1.7, D - hbT - 6, finish('paint:#2a2522'), 0, 0.85, zF + (D - hbT) / 2, { r: 0.1, seg: [1, 1, 1], corner: 1 });
+    // the headboard's outline, walked from the bottom left corner up, over and down the right side
+    const pts = [], hw = w / 2;
+    const line = (ax, ay, bx, by, n) => { for (let i = 0; i < n; i++) pts.push([ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n]); };
+    const bend = (cx, cy, a0, a1, n) => { for (let i = 0; i < n; i++) { const a = a0 + ((a1 - a0) * i) / n; pts.push([cx + Math.cos(a) * R, cy + Math.sin(a) * R]); } };
+    line(-hw, bottom, -hw, H - R, 60); bend(-hw + R, H - R, Math.PI, Math.PI / 2, 36);
+    line(-hw + R, H, hw - R, H, 132); bend(hw - R, H - R, Math.PI / 2, 0, 36);
+    line(hw, H - R, hw, bottom, 60); pts.push([hw, bottom]);
+    // each pleat runs from a spot near the pillows out to the edge, deepening as it goes
+    const rings = 9, pos = [], uv = [], idx = [], N = pts.length, heart = base + 6;
+    for (let i = 0; i < N; i++) {
+      const [ex, ey] = pts[i], sx = ex * 0.5, sy = heart + (ey - heart) * 0.04;
+      for (let k = 0; k <= rings; k++) {
+        const f = k / rings, x = sx + (ex - sx) * f, y = sy + (ey - sy) * f;
+        const edge = Math.sqrt(Math.max(0, 1 - Math.max(0, (f - 0.86) / 0.14) ** 2));
+        const wander = Math.sin(i * 0.37) * 0.35 + Math.sin(i * 1.7) * 0.2;
+        const fold = (i % 3 === 0 ? 0 : i % 3 === 1 ? 0.62 : 0.5) + wander * 0.25;
+        pos.push(x, y, zB + hbT - 1.1 + 0.9 * edge + fold * (0.25 + 0.75 * f) * (0.4 + 0.6 * edge));
+        uv.push(i * 1.1, f * 24);
+        if (i < N - 1 && k < rings) { const a = i * (rings + 1) + k, b = a + rings + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+      }
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    g.add(new T.Mesh(geo, cloth));
+    // the padded body behind the pleats
+    const s = new T.Shape(pts.map(([x, y]) => new T.Vector2(x * 0.996, y - (y > H - 1 ? 0.15 : 0))));
+    const body = new T.Mesh(new T.ExtrudeGeometry(s, { depth: hbT - 1.4, bevelEnabled: false }), cloth);
+    body.position.z = zB;
+    g.add(body);
+    dress(g, spec, base - 1, zF + 0.6, zE - 2, base - 1, 60);
+    return g;
+  }
 
   if (style === 'planked') {
     // everything on the headboard leans back together: z runs from the top's back edge to the floor

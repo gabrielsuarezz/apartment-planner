@@ -36,8 +36,9 @@ function weldNormals(geo) {
  * seg: grid steps along each axis between the rounded edges; corner: steps around half an edge.
  * warp(p, u, v, t): moves a point; u, v, t are its place in the box from -1 to 1.
  * grain: the axis wood grain runs along ('x', 'y' or 'z').
+ * pipe: { r, axis }: a cord sewn around the edges of the two faces across that axis.
  */
-export function plump(parent, w, h, d, mat, x, y, z, { r = 1.6, puff, seg = [6, 2, 6], corner = 3, warp, grain } = {}) {
+export function plump(parent, w, h, d, mat, x, y, z, { r = 1.6, puff, seg = [6, 2, 6], corner = 3, warp, grain, pipe } = {}) {
   r = Math.max(0.02, Math.min(r, w / 2 - 0.02, h / 2 - 0.02, d / 2 - 0.02));
   const n = seg.map((s) => s + corner * 2);
   const sx = stops(w, r, seg[0], corner), sy = stops(h, r, seg[1], corner), sz = stops(d, r, seg[2], corner);
@@ -47,8 +48,8 @@ export function plump(parent, w, h, d, mat, x, y, z, { r = 1.6, puff, seg = [6, 
   const inner = [w / 2 - r, h / 2 - r, d / 2 - r];
   const p = new T.Vector3(), core = new T.Vector3();
   const lim = (v, m) => Math.max(-m, Math.min(m, v));
-  for (let i = 0; i < pos.count; i++) {
-    p.set(sx[Math.round((pos.getX(i) + 0.5) * n[0])], sy[Math.round((pos.getY(i) + 0.5) * n[1])], sz[Math.round((pos.getZ(i) + 0.5) * n[2])]);
+  // rounds a point of the plain box, then swells and bends it
+  const shape = () => {
     core.set(lim(p.x, inner[0]), lim(p.y, inner[1]), lim(p.z, inner[2]));
     p.sub(core).setLength(r).add(core);
     const u = (2 * p.x) / w, v = (2 * p.y) / h, t = (2 * p.z) / d;
@@ -58,6 +59,10 @@ export function plump(parent, w, h, d, mat, x, y, z, { r = 1.6, puff, seg = [6, 
       p.z += t * puff[2] * (1 - u * u) * (1 - v * v);
     }
     if (warp) warp(p, u, v, t);
+  };
+  for (let i = 0; i < pos.count; i++) {
+    p.set(sx[Math.round((pos.getX(i) + 0.5) * n[0])], sy[Math.round((pos.getY(i) + 0.5) * n[1])], sz[Math.round((pos.getZ(i) + 0.5) * n[2])]);
+    shape();
     pos.setXYZ(i, p.x, p.y, p.z);
     const face = i < xFaces ? 'x' : i < yFaces ? 'y' : 'z';
     if (grain) {
@@ -72,6 +77,26 @@ export function plump(parent, w, h, d, mat, x, y, z, { r = 1.6, puff, seg = [6, 
   const m = new T.Mesh(geo, mat);
   m.position.set(x, y, z);
   parent.add(m);
+  if (pipe) {
+    // a loop at 45 degrees over each edge, passed through the same bends as the box
+    const [a, b, c] = pipe.axis === 'z' ? ['x', 'y', 'z'] : pipe.axis === 'x' ? ['y', 'z', 'x'] : ['x', 'z', 'y'];
+    const half = { x: w / 2, y: h / 2, z: d / 2 }, ha = half[a], hb = half[b], n1 = pipe.steps || 14;
+    [-1, 1].forEach((s) => {
+      const pts = [];
+      [[1, 1], [-1, 1], [-1, -1], [1, -1]].forEach(([qa, qb], k) => {
+        const [na, nb] = [[-1, 1], [-1, -1], [1, -1], [1, 1]][k];
+        for (let i = 0; i < n1; i++) {
+          const f = i / n1;
+          p[a] = ha * (qa + (na - qa) * f);
+          p[b] = hb * (qb + (nb - qb) * f);
+          p[c] = s * half[c];
+          shape();
+          pts.push(p.clone());
+        }
+      });
+      m.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts, true, 'catmullrom', 0.3), n1 * 8, pipe.r || 0.2, 5, true), pipe.mat || mat));
+    });
+  }
   return m;
 }
 

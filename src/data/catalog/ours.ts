@@ -83,8 +83,10 @@ export const ours: CatalogItem[] = [
     h: 30,
     estimate: 'Size estimated from listing photos, not confirmed. Likely range: 90–100" wide, 36–40" deep, 29–31" high. Ask the seller to measure width, depth and height.',
     material: 'Ivory bouclé, smooth curved back, single bench seat, arms built from three stacked rolls, plinth base',
-    notes: 'The listing is marked sold (seen December 2026). Maker not identified. Ruled out after comparing photos: Saloni Bibendum (channelled all over), 6ixth Sense Croissant (vertical channels), Love Decors crescent sofa (smooth arms). Comes with one square and two round flecked pillows in the listing photos.',
-    sources: ['https://offerup.com/item/detail/d20305a8-80d2-3d7c-8c07-017e65a2f85f']
+    price: '$850 on OfferUp, in a moving sale',
+    link: 'https://offerup.com/item/detail/1864784846',
+    notes: 'Listed as "Cream Sofa" on the moving-sale flyer (seen December 2026). An earlier listing of its own is marked sold, so ask whether it is still there. Maker not identified. Ruled out after comparing photos: Saloni Bibendum (channelled all over), 6ixth Sense Croissant (vertical channels), Love Decors crescent sofa (smooth arms). Comes with one square and two round flecked pillows in the listing photos.',
+    sources: ['https://offerup.com/item/detail/1864784846', 'https://offerup.com/item/detail/d20305a8-80d2-3d7c-8c07-017e65a2f85f']
   },
   {
     id: 'offerup-stacked-swivel-chair',
@@ -97,8 +99,10 @@ export const ours: CatalogItem[] = [
     h: 29,
     estimate: 'Size estimated from listing photos, not confirmed. Likely range: 32–36" wide, 30–34" deep, 28–31" high.',
     material: 'Ivory bouclé, three stacked rolls around a round seat, swivel base',
-    notes: 'Shown in the sofa listing photos; check with the seller whether it is included.',
-    sources: ['https://offerup.com/item/detail/d20305a8-80d2-3d7c-8c07-017e65a2f85f']
+    price: '$350 on OfferUp, in a moving sale',
+    link: 'https://offerup.com/item/detail/1864784846',
+    notes: 'Listed as "Cream Accent Chair" on the same moving-sale flyer as the curved sofa, priced apart from it (seen December 2026).',
+    sources: ['https://offerup.com/item/detail/1864784846', 'https://offerup.com/item/detail/d20305a8-80d2-3d7c-8c07-017e65a2f85f']
   },
   {
     id: 'secretlab-magnus-pro',

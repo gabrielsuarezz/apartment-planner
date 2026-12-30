@@ -30,7 +30,7 @@ test('swap a piece for another of its kind, flip through with the keys, and undo
   now = await entry(page, sofa.uid);
   expect(now.item).toBe('listing-brown-sleeper-sectional');
   expect(await back(now)).toBeCloseTo(backBefore, 4);
-  await expect(page.locator('#toast')).toContainText('4 of 21');
+  await expect(page.locator('#toast')).toContainText('4 of 25');
 
   // quick swaps of one piece are one step: a single undo brings the original back to its spot
   await page.keyboard.press('Control+z');

@@ -220,6 +220,7 @@ describe('swapping a piece', () => {
   const sofas = ['offerup-curved-boucle-sofa', 'listing-green-boucle-sectional', 'listing-allmodern-mayme-blue', 'listing-brown-sleeper-sectional', 'listing-kevin-charles-grey',
     'listing-rtg-east-side-orange', 'listing-rtg-east-side-chaise-teal', 'listing-rtg-east-side-chaise-blue', 'listing-mercury-row-orlowski-blue',
     'listing-article-ceni-sofa', 'listing-west-elm-crosby-grey', 'listing-grey-l-shape',
+    'listing-ikea-sage-sofa', 'listing-mcm-gray-sofa', 'listing-mcm-burnt-orange-sofa', 'listing-blue-chaise-sectional',
     'basic-sofa-3', 'basic-sofa-apartment', 'basic-loveseat', 'basic-sectional-right', 'basic-sectional-left', 'mcm-sofa-tufted', 'mcm-sofa-danish', 'mcm-loveseat', 'mcm-daybed'];
 
   it('swaps the selected piece in place, keeping its back to the wall', () => {
@@ -264,7 +265,7 @@ describe('swapping a piece', () => {
     actions.cycleSwap(1);
     actions.select(table.uid);
     actions.cycleSwap(1);
-    expect(byUid(table.uid).item).toBe('basic-coffee-rect');
+    expect(byUid(table.uid).item).toBe('listing-ikea-stockholm-used');
     expect(getState().past).toHaveLength(2);
     actions.undo();
     expect(byUid(table.uid).item).toBe('ikea-stockholm-oval-walnut');

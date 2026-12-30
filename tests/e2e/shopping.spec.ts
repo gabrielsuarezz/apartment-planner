@@ -10,17 +10,17 @@ test('the shopping list totals the real pieces, follows status changes, and copi
   await page.locator('#shop-btn').click();
   const list = page.getByRole('dialog', { name: 'Shopping list' });
   await expect(list).toBeVisible();
-  // the bed $899, the desk $799 and the coffee table $449.99 have prices; the rest do not
-  await expect(page.locator('#sl-all')).toHaveText('$2,147.99');
+  // the bed $899, sofa $850, desk $799 and coffee table $449.99 have prices; the rest do not
+  await expect(page.locator('#sl-all')).toHaveText('$2,997.99');
   await expect(page.locator('#sl-bought')).toHaveText('$0');
-  await expect(page.locator('#sl-tobuy')).toHaveText('$2,147.99');
+  await expect(page.locator('#sl-tobuy')).toHaveText('$2,997.99');
   await expect(page.locator('#sl-real > li')).toHaveCount(7);
   await expect(page.locator('#sl-stand')).toContainText('Floor lamp');
   await expect(page.locator('#sl-real')).not.toContainText('Floor lamp');
 
   await list.getByRole('combobox', { name: 'Status of Drommen Queen Bed' }).selectOption('bought');
   await expect(page.locator('#sl-bought')).toHaveText('$899');
-  await expect(page.locator('#sl-tobuy')).toHaveText('$1,248.99');
+  await expect(page.locator('#sl-tobuy')).toHaveText('$2,098.99');
   expect(await page.evaluate(() => (window as any).__app.store.getState().items['cb2-drommen-queen'].status)).toBe('bought');
 
   await page.locator('#sl-copy').click();
@@ -30,12 +30,12 @@ test('the shopping list totals the real pieces, follows status changes, and copi
   expect(text).toContain('Shopping list: Portofino Place B1 · Main');
   expect(text).toContain('Bought\n- Drommen Queen Bed: $899');
   expect(text).toContain('- Floor lamp');
-  expect(text).toContain('Total $2,147.99 · bought $899 · still to buy $1,248.99');
+  expect(text).toContain('Total $2,997.99 · bought $899 · still to buy $2,098.99');
 
   // when the browser refuses, the text is shown to copy by hand
   await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('denied')); });
   await page.locator('#sl-copy').click();
-  await expect(page.locator('#sl-text')).toHaveValue(/Total \$2,147\.99/);
+  await expect(page.locator('#sl-text')).toHaveValue(/Total \$2,997\.99/);
 
   // keys pressed in the dialog leave the furniture alone
   const sofa = (await entries(page)).find((e) => e.item === 'offerup-curved-boucle-sofa')!;

@@ -16,7 +16,7 @@ test('place a piece from the tray, then undo and redo it', async ({ page }) => {
   const problems = await open(page, 'fresh=1&view=plan&tray=1');
   const before = (await entries(page)).length;
 
-  await page.locator('.ct-item', { hasText: 'STOCKHOLM' }).click();
+  await page.locator('.ct-item[data-item="ikea-stockholm-oval-walnut"]').click();
   await expect.poll(() => state(page, 'placing')).not.toBeNull();
   // A clear patch of living-room floor that the open tray does not cover.
   const spot = await screenPoint(page, 22, 10.5);
