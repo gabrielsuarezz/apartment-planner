@@ -1,6 +1,7 @@
 /* Everything that ships with the app: floor plans, the catalog, and a starting layout per plan. */
 import type { CatalogItem, Plan, SeedEntry } from '../model/types';
 import { basics } from './catalog/basics';
+import { listings } from './catalog/listings';
 import { midcentury } from './catalog/midcentury';
 import { ours } from './catalog/ours';
 import { portofinoB1 } from './plans/portofino-b1';
@@ -8,8 +9,8 @@ import { sample1Bed } from './plans/sample-1bed';
 
 export const BUILTIN_PLANS: Plan[] = [portofinoB1, sample1Bed];
 
-/** The real pieces first, then the generic stand-ins. */
-export const BUILTIN_ITEMS: CatalogItem[] = [...ours, ...basics, ...midcentury];
+/** The real pieces first (picked out, then secondhand listings), then the generic stand-ins. */
+export const BUILTIN_ITEMS: CatalogItem[] = [...ours, ...listings, ...basics, ...midcentury];
 
 /*
   Starting layouts: x, y = footprint center in plan feet; rot in degrees, 0 = back/head toward

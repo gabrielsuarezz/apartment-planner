@@ -83,7 +83,7 @@ export const ours: CatalogItem[] = [
     h: 30,
     estimate: 'Size estimated from listing photos, not confirmed. Likely range: 90–100" wide, 36–40" deep, 29–31" high. Ask the seller to measure width, depth and height.',
     material: 'Ivory bouclé, smooth curved back, single bench seat, arms built from three stacked rolls, plinth base',
-    notes: 'Maker not identified. Ruled out after comparing photos: Saloni Bibendum (channelled all over), 6ixth Sense Croissant (vertical channels), Love Decors crescent sofa (smooth arms). Comes with one square and two round flecked pillows in the listing photos.',
+    notes: 'The listing is marked sold (seen December 2026). Maker not identified. Ruled out after comparing photos: Saloni Bibendum (channelled all over), 6ixth Sense Croissant (vertical channels), Love Decors crescent sofa (smooth arms). Comes with one square and two round flecked pillows in the listing photos.',
     sources: ['https://offerup.com/item/detail/d20305a8-80d2-3d7c-8c07-017e65a2f85f']
   },
   {

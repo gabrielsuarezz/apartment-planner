@@ -133,7 +133,7 @@ export type FinishMap = Record<string, string>;
 export interface Variant {
   id: string;
   name: string;
-  /** color shown on the swatch button */
+  /** color shown on the swatch button and in color lists */
   swatch: string;
   /** finishes this variant changes; the rest come from the item */
   finish: FinishMap;
@@ -155,6 +155,8 @@ export interface CatalogItem {
   params?: Record<string, unknown>;
   finish?: FinishMap;
   variants?: Variant[];
+  /** what the variants change when it is not color ('Layout'); they then show as named buttons */
+  variantLabel?: string;
   placement?: Placement;
   /** width (side to side), depth (back to front), height, in inches */
   w: number;

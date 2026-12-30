@@ -38,7 +38,7 @@ export function renderThumbnails(
   requests: ThumbRequest[],
   catalog: Catalog,
   done: (key: string, url: string) => void,
-  size: { w: number; h: number } = { w: 300, h: 210 },
+  size: { w: number; h: number; from?: [number, number, number] } = { w: 300, h: 210 },
   finished: () => void = () => {}
 ): void {
   if (!requests.length) { finished(); return; }
@@ -100,7 +100,7 @@ export function renderThumbnails(
     shadow.scale.set(dims.x * 1.5, dims.z * 1.5 + 0.3, 1);
     shadow.position.set(center.x, 0.005, center.z);
     // Flat and wall-hung pieces are seen more from the front or from above than furniture is.
-    const dir = placement === 'rug' ? new T.Vector3(0.5, 1.5, 1) : placement === 'wall' ? new T.Vector3(0.45, 0.2, 1) : new T.Vector3(0.78, 0.62, 1);
+    const dir = size.from ? new T.Vector3(...size.from) : placement === 'rug' ? new T.Vector3(0.5, 1.5, 1) : placement === 'wall' ? new T.Vector3(0.45, 0.2, 1) : new T.Vector3(0.78, 0.62, 1);
     dir.normalize();
     const radius = dims.length() / 2;
     const dist = (radius / Math.sin((cam.fov * Math.PI) / 360)) * 0.98;

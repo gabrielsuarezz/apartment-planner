@@ -54,7 +54,7 @@ const LABELS: Record<string, string> = {
   body: 'Body', seat: 'Seat', headboard: 'Headboard', frame: 'Frame', legs: 'Legs', top: 'Top', fronts: 'Fronts',
   base: 'Base', shade: 'Shade', metal: 'Metal', accent: 'Pattern', pot: 'Pot', a: 'Color 1', b: 'Color 2', c: 'Color 3',
   blooms: 'Flowers', tray: 'Tray', shell: 'Shell', handles: 'Handles', bedding: 'Bedding', pillows: 'Pillows',
-  stem: 'Stem', rod: 'Rod', fill: 'Fill'
+  stem: 'Stem', rod: 'Rod', fill: 'Fill', light: 'Light'
 };
 
 /** What kind of picker a finish description gets, or null for finishes with no color to pick (glass, mirror). */
@@ -102,7 +102,7 @@ export function colorParts(spec: Spec, colors: FinishMap | undefined): ColorPart
   for (const [part, value] of seen) {
     const kind = colorKind(value);
     if (!kind) continue;
-    const base = LABELS[part] || part.charAt(0).toUpperCase() + part.slice(1);
+    const base = (spec.kind === 'couch' && part === 'accent' && 'Other pillows') || LABELS[part] || part.charAt(0).toUpperCase() + part.slice(1);
     const label = part === 'body' && kind === 'fabric' && spec.kind !== 'rug' ? 'Upholstery' : spec.kind === 'rug' && part === 'body' ? 'Main color' : base;
     out.push({ part, label, kind, value, custom: !!colors && colors[part] != null });
   }

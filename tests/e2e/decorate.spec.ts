@@ -21,16 +21,16 @@ test('swap a piece for another of its kind, flip through with the keys, and undo
 
   await page.keyboard.press(']');
   let now = await entry(page, sofa.uid);
-  expect(now.item).toBe('basic-sofa-3');
-  await expect(page.locator('#swap-select')).toHaveValue('basic-sofa-3');
+  expect(now.item).toBe('listing-green-boucle-sectional');
+  await expect(page.locator('#swap-select')).toHaveValue('listing-green-boucle-sectional');
   expect(await back(now)).toBeCloseTo(backBefore, 4);
   expect(now.y).toBeCloseTo(sofa.y, 6);
   await page.keyboard.press(']');
   await page.keyboard.press(']');
   now = await entry(page, sofa.uid);
-  expect(now.item).toBe('basic-loveseat');
+  expect(now.item).toBe('listing-brown-sleeper-sectional');
   expect(await back(now)).toBeCloseTo(backBefore, 4);
-  await expect(page.locator('#toast')).toContainText('4 of 10');
+  await expect(page.locator('#toast')).toContainText('4 of 21');
 
   // quick swaps of one piece are one step: a single undo brings the original back to its spot
   await page.keyboard.press('Control+z');
@@ -305,5 +305,24 @@ test('recolor the parts of a piece from the card, undo it, and put it back', asy
   expect((await entry(page, sofa.uid)).colors).toEqual({ body: 'fabric:#c9952e:velvet' });
   await page.locator('#colors-reset').click();
   expect((await entry(page, sofa.uid)).colors).toBeUndefined();
+  expect(problems).toEqual([]);
+});
+
+test('a listing can be laid out both ways, pulled out, and recolored', async ({ page }) => {
+  const problems = await open(page, 'fresh=1&view=plan&tray=0');
+  const sofa = (await entries(page)).find((e) => e.item === 'offerup-curved-boucle-sofa')!;
+  await select(page, sofa.uid);
+
+  await page.locator('#swap-select').selectOption('listing-rtg-east-side-chaise-teal');
+  const layout = page.getByRole('group', { name: 'Layout' });
+  await expect(layout.getByRole('button', { name: 'Chaise left' })).toHaveAttribute('aria-pressed', 'true');
+  await layout.getByRole('button', { name: 'Chaise right' }).click();
+  expect(await entry(page, sofa.uid)).toMatchObject({ item: 'listing-rtg-east-side-chaise-teal', variant: 'right' });
+  await expect(layout.getByRole('button', { name: 'Chaise right' })).toHaveAttribute('aria-pressed', 'true');
+
+  await page.locator('#swap-select').selectOption('listing-brown-sleeper-sectional');
+  await page.getByRole('group', { name: 'Bed' }).getByRole('button', { name: 'Pulled out' }).click();
+  expect((await entry(page, sofa.uid)).variant).toBe('open');
+  await expect(page.getByRole('group', { name: 'Upholstery' })).toBeVisible();
   expect(problems).toEqual([]);
 });

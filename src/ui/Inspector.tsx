@@ -179,7 +179,20 @@ export function Inspector() {
       </div>
       {sizing && item && <SizeEditor key={item.id} item={item} onDone={() => setSizing(false)} />}
 
-      {s.variants && s.variants.length > 1 && (
+      {s.variants && s.variants.length > 1 && s.variantLabel && (
+        <div className="ic-size" role="group" aria-label={s.variantLabel}>
+          <span className="ic-label">{s.variantLabel}</span>
+          {s.variants.map((x) => (
+            <button
+              key={x.id}
+              type="button"
+              aria-pressed={x.id === s.variant}
+              onClick={() => { actions.setVariant(entry.uid, x.id); sound.play('click'); }}
+            >{x.name}</button>
+          ))}
+        </div>
+      )}
+      {s.variants && s.variants.length > 1 && !s.variantLabel && (
         <div className="ic-swatches" role="group" aria-label="Color">
           <span className="ic-label">Color</span>
           {s.variants.map((x) => (

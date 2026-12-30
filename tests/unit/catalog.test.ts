@@ -179,7 +179,10 @@ describe('tops and backs', () => {
 
 describe('swap options', () => {
   const ids = (s: CatalogItem, c: Catalog = catalog) => swapOptions(s, c).map((x) => x.id);
-  const sofas = ['offerup-curved-boucle-sofa', 'basic-sofa-3', 'basic-sofa-apartment', 'basic-loveseat', 'basic-sectional-right', 'basic-sectional-left',
+  const sofas = ['offerup-curved-boucle-sofa', 'listing-green-boucle-sectional', 'listing-allmodern-mayme-blue', 'listing-brown-sleeper-sectional', 'listing-kevin-charles-grey',
+    'listing-rtg-east-side-orange', 'listing-rtg-east-side-chaise-teal', 'listing-rtg-east-side-chaise-blue', 'listing-mercury-row-orlowski-blue',
+    'listing-article-ceni-sofa', 'listing-west-elm-crosby-grey', 'listing-grey-l-shape',
+    'basic-sofa-3', 'basic-sofa-apartment', 'basic-loveseat', 'basic-sectional-right', 'basic-sectional-left',
     'mcm-sofa-tufted', 'mcm-sofa-danish', 'mcm-loveseat', 'mcm-daybed'];
 
   it('offers the same kind of piece, itself included, real pieces first', () => {
@@ -220,7 +223,9 @@ describe('swap options', () => {
   it('counts your own pieces as real ones', () => {
     const own = [{ id: 'own-sofa', name: 'My sofa', category: 'Sofa', group: 'seating' as const, w: 80, d: 35, h: 30 }];
     const merged = mergeCatalog(BUILTIN_ITEMS, own, {});
-    expect(ids(merged['basic-sofa-3'], merged).slice(0, 3)).toEqual(['offerup-curved-boucle-sofa', 'own-sofa', 'basic-sofa-3']);
+    const order = ids(merged['basic-sofa-3'], merged);
+    expect(order[0]).toBe('offerup-curved-boucle-sofa');
+    expect(order.slice(order.indexOf('own-sofa'), order.indexOf('own-sofa') + 2)).toEqual(['own-sofa', 'basic-sofa-3']);
   });
   it('offers nothing for a piece that is not in the catalog', () => {
     expect(swapOptions(missingItem('gone'), catalog)).toEqual([]);

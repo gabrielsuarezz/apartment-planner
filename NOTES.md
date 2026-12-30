@@ -47,7 +47,8 @@ through the same actions.
   (the shopping list's rows, totals and text), `lighting.ts` (where each lamp's light comes
   from, and which lamps get one), `units.ts`.
 - `src/data/`: what ships with the app. `plans/` (one file per floor plan, in feet),
-  `catalog/ours.ts` (the real pieces we have picked, in inches), `catalog/basics.ts`
+  `catalog/ours.ts` (the real pieces we have picked, in inches), `catalog/listings.ts`
+  (secondhand couches and beds we are considering), `catalog/basics.ts`
   (generic stand-ins at typical sizes), `catalog/midcentury.ts` (a mid-century modern
   collection of stand-ins, each with a "Look for" shopping note), `index.ts` (registers plans and items, and holds
   each plan's starting layout).
@@ -64,11 +65,14 @@ through the same actions.
   `finishes.js` (fabric, wood, metal, stone and so on from a short description),
   `seating.js`, `surfaces.js` (beds, tables, storage), `decor.js` (rugs, lamps, plants,
   art, mirrors, curtains), `tabletop.js` (vases, books, bowls, candles, small plants),
-  `ceiling.js` (pendant lights), `index.js` (the list of builders).
+  `ceiling.js` (pendant lights), `plump.js` (a rounded box that can swell, lean and dimple,
+  for cushions and boards), `listings.js` (the listing couches and beds), `index.js` (the list
+  of builders).
 - `src/ui/`: React panels. `App.tsx`, `panels.tsx`, `CatalogTray.tsx`, `Inspector.tsx`,
   `PieceEditor.tsx` (add or edit your own piece), `Presets.tsx` (the presets list, saving one,
   and the card while one is tried in a room), `ShoppingList.tsx`, `Gallery.tsx` (a contact sheet of every
-  model at `/?gallery=1`, with `&group=seating` or `&variants=1`).
+  model at `/?gallery=1`, with `&group=seating`, `&find=word` to match ids, `&variants=1`, `&big=1`
+  and `&from=x,y,z` to look from another side).
 - `tests/unit/`, `tests/e2e/`: tests. `tests/capture.mjs` and `tests/probe.mjs` take
   screenshots for comparing the look before and after a change (`npm run shots`).
 
@@ -146,6 +150,23 @@ a cane headboard; sputnik and saucer pendants, a mushroom table lamp, a sunburst
 diamond, atomic and scallop rug patterns, and abstract "shapes" art. A piece's `style` field
 puts it in a collection; `STYLES` in model/catalog.ts lists the collections.
 
+## Secondhand listings
+
+`catalog/listings.ts` holds 11 couches, a matching ottoman and 5 queen beds from OfferUp and
+Facebook Marketplace, checked side by side with the sellers' photos in December 2026. They are
+real pieces, so they show under Ours and come first when swapping. Each has its price, a link
+and where its size came from. The site is public: leave out seller names, places and messages.
+
+`kit/listings.js` has four builders: `couch` (any sofa or sectional; its header lists the
+options), `duo` (the two-piece green one), `footstool` and `queenbed` (five `style`s).
+`variantLabel` turns an item's variants from color swatches into named buttons: a reversible
+chaise's side, or the sleeper tucked in or pulled out. Fabric colors are a bit lighter than in
+the photos on purpose, because rooms darken them. `tests/unit/listings.test.ts` checks that
+every model is drawn at its stated size.
+
+When a listing sells, say so in its notes or remove it. A layout that used a removed piece
+shows it as missing.
+
 ## Adding a furniture piece
 
 The quick way is in the app: Furnish, then "Add your own". That piece is saved on the
@@ -185,7 +206,8 @@ device. To ship a piece with the app instead:
 
 CB2 Drommen queen bed, IKEA STOCKHOLM oval coffee table, wall TVs in 55/65/75 in, curved
 boucle sofa and stacked swivel chair from an OfferUp listing (maker unknown, sizes
-estimated; ask the seller for measurements), Secretlab MAGNUS Pro desk and TITAN Evo chair.
+estimated; now marked sold), Secretlab MAGNUS Pro desk and TITAN Evo chair. Candidates are under
+Secondhand listings above.
 
 ## Roadmap
 
@@ -211,6 +233,8 @@ Done:
   view changes, merged static meshes); a mid-century collection of about 50 pieces; custom
   colors by part on any kit-built piece.
 
+- Secondhand listings: 11 couches and 5 queen beds modeled from their photos.
+
 - Deployed: https://apartment-planner-plum.vercel.app/ from GitHub `main`.
 
 Next:
@@ -222,7 +246,11 @@ Next:
 
 ## Open items
 
-- Sofa and swivel chair dimensions are estimates until the seller measures them.
+- Still to ask sellers: overall size of the green sectional, the lit-headboard bed and the
+  walnut platform bed (and whether it is a queen); chaise length and opened size of the brown
+  sleeper; full width of the gray Kevin Charles and the orange East Side sofa; height of the
+  Orlowski and the gray L-shape.
+- Swivel chair dimensions are estimates.
 - Real room dimensions from the leasing office would improve the B1 plan.
 - B1's compass orientation is unknown; the sun is aimed through the windows for looks.
 - Layouts are saved per device (in each browser) until stage 6, so the live site and the

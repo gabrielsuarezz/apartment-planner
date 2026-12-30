@@ -1,7 +1,8 @@
 /*
   Finishes for generic furniture. A short description becomes a shared material:
 
-    fabric:#d8d2c4:linen     color, then weave: linen (default), boucle, velvet, knit
+    fabric:#d8d2c4:linen     color, then weave: linen (default), boucle, velvet, knit,
+                             or a print: cubes, ikat
     leather:#5a3b28          smooth with a slight sheen
     wood:walnut              a named tone (see WOOD), or wood:#8a5a3c for any color
     metal:black              black, brass, chrome, steel, white, gold, bronze, or a hex color
@@ -100,6 +101,43 @@ function texture(name) {
       }
     });
     t.repeat.set(1 / 3, 1 / 3);
+  } else if (name === 'cubes') {
+    // tumbling blocks: hexagons with three spokes each, in mixed colors on cream
+    const side = 32, wide = side * Math.sqrt(3), inks = ['#2f7f86', '#a8324f', '#b8892c', '#5a6b8a', '#c2603a'];
+    t = canvasTex(Math.round(wide * 5), side * 15, (g, w, h) => {
+      const k = w / (wide * 5);
+      g.fillStyle = '#f1e9d8';
+      g.fillRect(0, 0, w, h);
+      g.lineWidth = 6;
+      g.lineJoin = 'round';
+      for (let row = -1; row <= 10; row++) {
+        for (let col = -1; col <= 5; col++) {
+          const x = (col + (((row % 2) + 2) % 2 ? 0.5 : 0)) * wide * k, y = row * side * 1.5;
+          const at = (a) => [x + Math.sin((a * Math.PI) / 3) * side * k, y - Math.cos((a * Math.PI) / 3) * side];
+          g.strokeStyle = inks[(((col + 5) % 5) * 2 + ((row + 10) % 10) * 3) % 5];
+          g.beginPath();
+          [0, 1, 2, 3].forEach((a, n) => (n ? g.lineTo(...at(a)) : g.moveTo(...at(a))));
+          [1, 3, 5].forEach((a) => { g.moveTo(x, y); g.lineTo(...at(a)); });
+          g.stroke();
+        }
+      }
+    });
+    t.repeat.set(1 / 20, 1 / 34.6);
+  } else if (name === 'ikat') {
+    // broken, wavering stripes in cream, mustard, rust and charcoal
+    const inks = ['#efe6d2', '#c99a3a', '#5d5f63', '#efe6d2', '#b5562c', '#8d8f8c', '#efe6d2', '#3f5f70'];
+    t = canvasTex(256, 256, (g, w, h) => {
+      g.fillStyle = '#efe6d2';
+      g.fillRect(0, 0, w, h);
+      inks.forEach((c, i) => {
+        g.fillStyle = c;
+        for (let y = 0; y < h; y += 4) {
+          const wob = Math.sin((y / h) * Math.PI * 4 + i) * 7 + (r() - 0.5) * 9, len = 20 + r() * 12;
+          if (r() > 0.12) g.fillRect(i * 32 + wob, y, len, 4);
+        }
+      });
+    });
+    t.repeat.set(1 / 11, 1 / 11);
   } else if (name === 'velvet') {
     t = canvasTex(128, 128, (g, w, h) => {
       g.fillStyle = '#ececec';
@@ -214,7 +252,7 @@ function make(desc) {
   const std = (o) => new T.MeshStandardMaterial(Object.assign({ envMapIntensity: 0.45 }, o));
   switch (kind) {
     case 'fabric': {
-      const weave = ['linen', 'boucle', 'velvet', 'knit'].includes(b) ? b : 'linen';
+      const weave = ['linen', 'boucle', 'velvet', 'knit', 'cubes', 'ikat'].includes(b) ? b : 'linen';
       const map = texture(weave);
       const bump = weave === 'boucle' ? 0.04 : weave === 'knit' ? 0.03 : 0.012;
       return std({ color: hex(a, '#d8d2c4'), map, bumpMap: map, bumpScale: bump, roughness: weave === 'velvet' ? 0.8 : 0.95, side: weave === 'boucle' ? T.DoubleSide : T.FrontSide });
